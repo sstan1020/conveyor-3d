@@ -118,6 +118,15 @@ export function createView(container, world) {
   return {
     camera,
     boxModels,
+    // back to the start view
+    resetView() {
+      controls.enableDamping = false;    // one update without damping stops the leftover glide
+      controls.update();
+      userHasMoved = false;
+      wasTall = null;
+      resize();
+      controls.enableDamping = true;
+    },
     // between: how far the time is between the last scan and the next one (0..1)
     draw(worldNow, between) {
       for (const [motor, material] of frames) {

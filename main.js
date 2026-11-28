@@ -88,6 +88,29 @@ for (const [id, own] of panels) {
   });
 }
 
+// ----- keyboard shortcuts (computer) -----
+
+const click = (id) => document.getElementById(id).click();
+
+const keys = {
+  Space: () => { buttonTime[world.io.outputs.Lamp_Run ? 'Stop' : 'Start'] = 0.1; },
+  KeyV: () => click('toggleTable'),
+  KeyS: () => click('toggleScl'),
+  KeyO: () => { if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
+  KeyR: () => view.resetView(),
+  Escape: () => { for (const [id, own] of panels) if (!own.hidden) click(id); },
+};
+
+window.addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+  if (event.target.closest?.('input, select, textarea')) return;    // the user is typing or choosing
+  const action = keys[event.code];
+  if (!action) return;
+  event.preventDefault();    // so a button that still has the focus is not pressed as well
+  document.activeElement?.blur?.();
+  action();
+});
+
 // ----- screen -----
 
 const readout = document.getElementById('readout');

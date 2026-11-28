@@ -3,7 +3,7 @@
 import { FbProgram } from 'app/scl';
 import { blockPlaces, autoWiring, cleanWiring, createSclScan, fits } from 'app/wiring';
 
-const EXAMPLE = './demo/FB_Demo_Line.scl?v=4';
+const EXAMPLE = './demo/FB_Demo_Line.scl?v=5';
 
 function element(tag, text, className) {
   const out = document.createElement(tag);
@@ -197,6 +197,7 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock }
   });
 
   return {
+    chooseFile: () => fileInput.click(),
     programFailed(error) {
       status.textContent = '程序出错，整条线已停。改好后重新载入，或换回演示逻辑。';
       showError(`运行出错：${error.message}`);
