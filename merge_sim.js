@@ -1,4 +1,5 @@
-// Second sample machine: a main line, and two branches that join it from the side.
+// Second sample machine: a main line infeed, and two branches that join the line from the side.
+// Behind the infeed the joined line has its own motor.
 // Machine only: no screen code and no control rules. The conveyors obey ONLY the variable table.
 // Boxes that come together from different belts do not keep clear by themselves:
 // if the control is wrong they hit, and the machine counts that from their real shapes.
@@ -10,7 +11,9 @@ const BEND = 0.2;                 // radius of the join: small = close to a push
 const MAIN_HALF = 0.5;            // half the main belt width
 const STRAIGHT = 3.0;             // straight part of a branch
 const MAIN = { from: -5, to: 4.5 };    // x of the main line
-const MAIN_EYE_X = -3.2;          // photo eye on the main line, ahead of both joins
+const INFEED_END = -2.0;          // x where the main line infeed hands over to the joined line
+const MAIN_EYE_X = -2.2;          // photo eye where a main line box waits, like the branch eyes
+const JOINED = 'M3';              // motor of the joined line
 const POINT_X = 2.6;              // the point behind both joins that the distances are measured to
 const JOINS = [
   { id: 'M1', eye: 'B1', joinX: -0.8, eyeToJoin: 1.0 },    // metres from the branch eye to the join
@@ -40,11 +43,15 @@ export function createMergeWorld(seed = 1) {
   const openings = JOINS.map((join) => ({
     side: -1, from: join.joinX - BEND - MAIN_HALF - MAIN.from, to: join.joinX - BEND + MAIN_HALF - MAIN.from,
   }));
-  const conveyors = [{ id: 'M0', path: mainPath, from: 0, to: MAIN.to - MAIN.from, plateSide: 1, openings }];
+  const infeedEnd = INFEED_END - MAIN.from;
+  const conveyors = [
+    { id: 'M0', path: mainPath, from: 0, to: infeedEnd, plateSide: 1 },
+    { id: JOINED, path: mainPath, from: infeedEnd, to: MAIN.to - MAIN.from, plateSide: 1, openings },
+  ];
   const sensors = [{ id: 'B0', path: mainPath, at: MAIN_EYE_X - MAIN.from }];
 
-  // a route is the way one kind of box goes: the main line, or a branch and then the main line
-  const routes = [{ motor: 'M0', path: mainPath, end: MAIN.to - MAIN.from, handOver: 0 }];
+  // a route is the way one kind of box goes: its infeed (main line or branch), then the joined line
+  const routes = [{ motor: 'M0', path: mainPath, end: MAIN.to - MAIN.from, handOver: infeedEnd }];
   JOINS.forEach((join) => {
     // down the branch, round the bend, then along the main line to its end
     const path = {
@@ -54,7 +61,7 @@ export function createMergeWorld(seed = 1) {
     const eyeAt = joinPlace - join.eyeToJoin;
     const beltEnd = STRAIGHT - (MAIN_HALF - BEND);    // where the branch belt meets the side of the main belt
     conveyors.push({ id: join.id, path, from: 0, to: beltEnd, plateAtStart: true });
-    conveyors.push({ id: `${join.id}-bend`, motor: 'M0', path, from: beltEnd, to: joinPlace, lineOnly: true });
+    conveyors.push({ id: `${join.id}-bend`, motor: JOINED, path, from: beltEnd, to: joinPlace, lineOnly: true });
     sensors.push({ id: join.eye, path, at: eyeAt });
     routes.push({ motor: join.id, path, end: joinPlace + MAIN.to - join.joinX, handOver: beltEnd });
   });
@@ -72,15 +79,13 @@ export function createMergeWorld(seed = 1) {
     boxWidth: BOX_WIDTH,
     random,
     // supply of each route: seconds to the next box, then the shortest and the extra random pause.
-    // All three together stay under what the joined line can carry, so no branch queues for long.
-    // clear: free space left behind the last box. On the main line it is more than one booked place
-    // needs, like a gap conveyor upstream, also right after a stop.
+    // All three together stay under what the joined line can carry, so no infeed queues for long.
     feeders: [
-      { timeLeft: 0.5, least: 5, extra: 6, clear: 0.7 },
-      { timeLeft: 1.5, least: 5, extra: 7 },
-      { timeLeft: 3.0, least: 5, extra: 7 },
+      { timeLeft: 0.5, least: 6, extra: 7 },
+      { timeLeft: 1.5, least: 6, extra: 7 },
+      { timeLeft: 3.0, least: 6, extra: 7 },
     ],
-    beltTravel: 0,    // micrometres of the main belt, for the encoder
+    beltTravel: 0,    // micrometres of the joined line, for the encoder
     prevBeltTravel: 0,
     io: {
       inputs: { Start: false, Stop: false, B0: false, B1: false, B2: false, Enc: false },
@@ -88,6 +93,7 @@ export function createMergeWorld(seed = 1) {
         M0_Run: false, M0_Speed: 0,
         M1_Run: false, M1_Speed: 0,
         M2_Run: false, M2_Speed: 0,
+        M3_Run: false, M3_Speed: 0,
         Lamp_Run: false,
       },
     },
@@ -151,9 +157,9 @@ function moveBoxes(world, dt) {
     const queue = world.boxes.filter((box) => box.route === k).sort((a, b) => b.s - a.s);
     let ahead = null;
     for (const box of queue) {
-      // the branch carries the box until its centre is over the main belt
+      // the infeed carries the box until its centre is over the joined line
       const onBranch = box.s < route.handOver;
-      const motor = onBranch ? route.motor : 'M0';
+      const motor = onBranch ? route.motor : JOINED;
       let furthest = box.s + (outputs[`${motor}_Run`] ? outputs[`${motor}_Speed`] * dt : 0);
       if (onBranch && ahead && furthest > box.s && furthest > ahead.s - (ahead.size + box.size) / 2 - 0.3) {
         furthest = Math.min(furthest, touchingPlace(route.path, box, ahead));
@@ -203,7 +209,7 @@ function stepFeeders(world, dt) {
     feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
     if (feeder.timeLeft > 0 || !world.io.outputs[`${route.motor}_Run`]) return;
     const s = BOX / 2;
-    if (world.boxes.some((box) => box.route === k && box.s < s + BOX + (feeder.clear ?? FEED_CLEAR))) return;
+    if (world.boxes.some((box) => box.route === k && box.s < s + BOX + FEED_CLEAR)) return;
     world.boxes.push({ id: world.nextBoxId++, route: k, path: route.path, s, prevS: s, size: BOX, width: BOX_WIDTH, hit: false });
     feeder.timeLeft = feeder.least + world.random() * feeder.extra;    // boxes come at uneven times
   });
@@ -216,9 +222,9 @@ function readSensors(world) {
   }
 }
 
-// the main belt turns an encoder: the signal changes every half pulse of travel
+// the joined line turns an encoder: the signal changes every half pulse of travel
 function stepEncoder(world, dt) {
   const { inputs, outputs } = world.io;
-  if (outputs.M0_Run) world.beltTravel += Math.max(0, Math.round(outputs.M0_Speed * dt * 1e6));
+  if (outputs[`${JOINED}_Run`]) world.beltTravel += Math.max(0, Math.round(outputs[`${JOINED}_Speed`] * dt * 1e6));
   inputs.Enc = Math.floor(world.beltTravel / (PULSE_LENGTH * 5e5)) % 2 === 1;
 }

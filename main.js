@@ -34,7 +34,7 @@ const SAMPLES = {
     step: stepMergeWorld,
     makeLogic: () => createMergeLogic(DISTANCES),
     programName: '汇流演示逻辑',
-    about: '支线箱子等到空位才放行，两条支线轮流',
+    about: '箱子一碰光电就订位，轮到它的时间才放行',
     legend: [[MAIN_COLOUR, '主线订位'], [branchColour(0), '支线 1'], [branchColour(1), '支线 2'], [FILTER_COLOUR, '滤波']],
     scl: false,
     // flat frames on the belt: the places the control has booked, and its sensor filters
@@ -45,9 +45,10 @@ const SAMPLES = {
     },
     counts: (w) => `已出线 ${w.delivered} 个 · 撞车 ${w.collisions} 次`,
     names: {
-      Start: '开始按钮', Stop: '停止按钮', B0: '主线光电（合流前）', B1: '支线 1 等待光电', B2: '支线 2 等待光电',
-      Enc: '主线编码器脉冲', M0_Run: '主线电机', M0_Speed: '主线速度', M1_Run: '支线 1 电机', M1_Speed: '支线 1 速度',
-      M2_Run: '支线 2 电机', M2_Speed: '支线 2 速度', Lamp_Run: '运行灯',
+      Start: '开始按钮', Stop: '停止按钮', B0: '主线进料等待光电', B1: '支线 1 等待光电', B2: '支线 2 等待光电',
+      Enc: '合流段编码器脉冲', M0_Run: '主线进料电机', M0_Speed: '主线进料速度', M1_Run: '支线 1 电机',
+      M1_Speed: '支线 1 速度', M2_Run: '支线 2 电机', M2_Speed: '支线 2 速度', M3_Run: '合流段电机',
+      M3_Speed: '合流段速度', Lamp_Run: '运行灯',
     },
   },
   // the line the user builds (builder.js); its machine is made from the list of parts
