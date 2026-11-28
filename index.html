@@ -23,6 +23,11 @@
     .card { left: calc(12px + env(safe-area-inset-left, 0px)); top: calc(12px + env(safe-area-inset-top, 0px));
             max-width: calc(100vw - 52px); padding: 10px 14px; }
     .card h1 { margin: 0 0 4px; font-size: 17px; }
+    .samples { display: flex; gap: 6px; margin: 4px 0 6px; }    /* the two samples */
+    .samples a { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 12px;
+                 border-radius: 9px; background: #e5eaf1; color: #1d2733; font-size: 14px; font-weight: 600;
+                 text-decoration: none; white-space: nowrap; touch-action: manipulation; }
+    .samples a[aria-current] { background: #1d2733; color: #fff; }
     #readout { font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
     .hint { font-size: 12px; line-height: 1.5; color: #5d6b7d; }
     @media (pointer: coarse), (max-width: 600px) { .keys { display: none; } }    /* no keyboard, or too narrow */
@@ -74,18 +79,24 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=9", "app/logic": "./logic.js?v=9", "app/view": "./view.js?v=9",
-                   "app/scl": "./scl.js?v=9", "app/wiring": "./wiring.js?v=9", "app/panel": "./panel.js?v=9" } }
+    { "imports": { "app/sim": "./sim.js?v=10", "app/logic": "./logic.js?v=10", "app/view": "./view.js?v=10",
+                   "app/scl": "./scl.js?v=10", "app/wiring": "./wiring.js?v=10", "app/panel": "./panel.js?v=10",
+                   "app/merge-sim": "./merge_sim.js?v=10", "app/merge-logic": "./merge_logic.js?v=10" } }
   </script>
 </head>
 <body>
   <div id="scene"></div>
   <div class="card">
     <h1>3D 输送机仿真</h1>
+    <nav class="samples" aria-label="选择样品">
+      <a href="./" data-sample="line">U 形线</a>
+      <a href="./?sample=merge" data-sample="merge">支线汇流</a>
+    </nav>
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
-    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 9</div>
-    <div class="hint keys">键盘：空格 开始/停止 · O 打开 SCL 文件<br>V 变量表 · S SCL · R 复位视角 · Esc 关闭</div>
+    <div id="about" class="hint" hidden></div>
+    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 10</div>
+    <div class="hint keys">键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <div id="table" class="table" hidden></div>
   <div id="scl" class="table" hidden></div>
@@ -105,8 +116,8 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=9"></script>
+  <script type="module" src="./main.js?v=10"></script>
   <!-- on its own: the install hint still works if the 3D part fails -->
-  <script type="module" src="./install.js?v=9"></script>
+  <script type="module" src="./install.js?v=10"></script>
 </body>
 </html>

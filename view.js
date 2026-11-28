@@ -14,7 +14,8 @@ const STANDING = 0x8d97a6;
 const EYE_ON = 0x19d267;     // light beam of a blocked photo eye
 const EYE_OFF = 0xc9453c;
 
-export function createView(container, world) {
+// coveredTop: how many pixels at the top a tall screen has covered by the card
+export function createView(container, world, coveredTop = () => 0) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -108,16 +109,18 @@ export function createView(container, world) {
     const height = container.clientHeight;
     renderer.setSize(width, height);
     camera.aspect = width / height;
-    // the buttons cover the bottom strip: move the picture up by half of it
-    camera.setViewOffset(width, height, 0, BUTTON_STRIP / 2, width, height);
+    const tall = camera.aspect < 1;
+    // the buttons cover the bottom strip: move the picture up by half of it. On a tall screen the
+    // card covers the top, so the picture goes down again by a quarter of that. Its size stays.
+    const down = tall ? Math.min(coveredTop(), height * 0.35) / 4 : 0;
+    camera.setViewOffset(width, height, 0, BUTTON_STRIP / 2 - down, width, height);
     camera.updateProjectionMatrix();
 
-    const tall = camera.aspect < 1;
     // keep the viewer's own angle, unless the phone was turned
     if (userHasMoved && tall === wasTall) return;
     userHasMoved = false;
     wasTall = tall;
-    const distance = fitCamera(camera, important, controls.target, (height - BUTTON_STRIP) / height);
+    const distance = fitCamera(camera, important, controls.target, (height - BUTTON_STRIP) / height, world.tallTurn);
     controls.maxDistance = distance * 2.5;
     controls.update();
   }
@@ -168,9 +171,9 @@ export function createView(container, world) {
 }
 
 // Stand just far enough back that the whole line fits, on a wide PC screen and on a tall phone.
-function fitCamera(camera, area, target, freeHeight) {
+function fitCamera(camera, area, target, freeHeight, tallTurn = -72) {
   const tall = camera.aspect < 1;
-  const turn = THREE.MathUtils.degToRad(tall ? -72 : -25);    // tall screen: look more along the line
+  const turn = THREE.MathUtils.degToRad(tall ? tallTurn : -25);    // tall screen: look more along the line
   const lift = THREE.MathUtils.degToRad(tall ? 44 : 36);
   const toCamera = new THREE.Vector3(
     Math.sin(turn) * Math.cos(lift),
@@ -327,7 +330,15 @@ function buildConveyor(sharedPath, conveyor) {
   const frameBar = barAlongPath(path, from, to, 0, BELT_WIDTH + 0.08, BELT_TOP - 0.26, BELT_TOP - 0.1, RUNNING);
   model.add(frameBar);
   for (const side of [-1, 1]) {
-    model.add(barAlongPath(path, from, to, side * (BELT_WIDTH / 2 + 0.03), 0.06, BELT_TOP - 0.04, BELT_TOP + 0.08, 0xdde3ea));
+    // a side rail is left open where another belt joins this one
+    const openings = (conveyor.openings ?? []).filter((gap) => gap.side === side).sort((a, b) => a.from - b.from);
+    let start = from;
+    for (const gap of [...openings, { from: to, to }]) {
+      if (gap.from > start) {
+        model.add(barAlongPath(path, start, gap.from, side * (BELT_WIDTH / 2 + 0.03), 0.06, BELT_TOP - 0.04, BELT_TOP + 0.08, 0xdde3ea));
+      }
+      start = gap.to;
+    }
   }
 
   const length = to - from;
@@ -346,7 +357,11 @@ function buildConveyor(sharedPath, conveyor) {
   const plate = namePlate(conveyor.id);
   // on the side of the frame the start view looks at, like a name plate on the real machine
   const side = conveyor.plateSide ?? (conveyor.id === 'M3' ? -1 : 1);
-  plate.position.set(...beside(poseOnPath(path, (from + to) / 2), side * (BELT_WIDTH / 2 + 0.16), BELT_TOP - 0.34));
+  if (conveyor.plateAtStart) {    // beyond the free end of the belt, where nothing stands in front of it
+    plate.position.set(...beside(poseOnPath(path, -0.3), 0, BELT_TOP + 0.2));
+  } else {
+    plate.position.set(...beside(poseOnPath(path, (from + to) / 2), side * (BELT_WIDTH / 2 + 0.16), BELT_TOP - 0.34));
+  }
   model.add(plate);
 
   return { model, frame: frameBar.material };
