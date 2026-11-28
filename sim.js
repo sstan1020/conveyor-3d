@@ -100,13 +100,15 @@ export function poseOnPath(path, s) {
   return goStraight(pose, left);
 }
 
-// A box rests on its front and its rear, like a car on two axles, so it turns gently into a curve.
+// The centre of a box stays on the middle line of the belt. Its direction runs from the place of
+// its rear to the place of its front, so it turns gently where a curve begins and ends.
 export function boxPose(path, s, size) {
+  const centre = poseOnPath(path, s);
   const rear = poseOnPath(path, s - size / 2);
   const front = poseOnPath(path, s + size / 2);
   return {
-    x: (rear.x + front.x) / 2,
-    z: (rear.z + front.z) / 2,
+    x: centre.x,
+    z: centre.z,
     angle: Math.atan2(front.z - rear.z, front.x - rear.x),
   };
 }

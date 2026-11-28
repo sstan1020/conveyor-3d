@@ -6,6 +6,8 @@ import { BEAM_REACH, pathLength, poseOnPath, boxPose } from 'app/sim';
 const BELT_TOP = 0.8;    // height of the belt surface
 const BELT_WIDTH = 1.0;
 const BUTTON_STRIP = 80;     // pixels at the bottom covered by the buttons
+const PATH_LINE = 0xffd23f;  // colour of the path line
+const PATH_LINE_WIDTH = 0.045;
 const RUNNING = 0x2f6fb5;    // frame colour of a running conveyor
 const STANDING = 0x8d97a6;
 const EYE_ON = 0x19d267;     // light beam of a blocked photo eye
@@ -294,6 +296,11 @@ function buildConveyor(path, conveyor) {
   const to = conveyor.to - 0.012;
 
   model.add(barAlongPath(path, from, to, 0, BELT_WIDTH, BELT_TOP - 0.1, BELT_TOP, 0x333a44));    // belt
+  // the path line in the middle of the belt: the centre of every box follows it
+  const line = barAlongPath(path, from, to, 0, PATH_LINE_WIDTH, BELT_TOP, BELT_TOP + 0.004, PATH_LINE);
+  line.castShadow = false;
+  line.material = new THREE.MeshBasicMaterial({ color: PATH_LINE, side: THREE.DoubleSide });    // same bright colour everywhere
+  model.add(line);
   const frameBar = barAlongPath(path, from, to, 0, BELT_WIDTH + 0.08, BELT_TOP - 0.26, BELT_TOP - 0.1, RUNNING);
   model.add(frameBar);
   for (const side of [-1, 1]) {

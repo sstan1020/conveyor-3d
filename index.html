@@ -59,8 +59,8 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=6", "app/logic": "./logic.js?v=6", "app/view": "./view.js?v=6",
-                   "app/scl": "./scl.js?v=6", "app/wiring": "./wiring.js?v=6", "app/panel": "./panel.js?v=6" } }
+    { "imports": { "app/sim": "./sim.js?v=7", "app/logic": "./logic.js?v=7", "app/view": "./view.js?v=7",
+                   "app/scl": "./scl.js?v=7", "app/wiring": "./wiring.js?v=7", "app/panel": "./panel.js?v=7" } }
   </script>
 </head>
 <body>
@@ -69,7 +69,7 @@
     <h1>3D 输送机仿真</h1>
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
-    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 6</div>
+    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 7</div>
     <div class="hint keys">键盘：空格 开始/停止 · O 打开 SCL 文件<br>V 变量表 · S SCL · R 复位视角 · Esc 关闭</div>
   </div>
   <div id="table" class="table" hidden></div>
@@ -85,6 +85,6 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=6"></script>
+  <script type="module" src="./main.js?v=7"></script>
 </body>
 </html>
