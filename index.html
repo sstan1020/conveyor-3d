@@ -18,9 +18,13 @@
     .card h1 { margin: 0 0 4px; font-size: 17px; }
     #readout { font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
     .hint { font-size: 12px; line-height: 1.5; color: #5d6b7d; }
-    @media (pointer: coarse) { .keys { display: none; } }    /* a phone has no keyboard */
+    @media (pointer: coarse), (max-width: 600px) { .keys { display: none; } }    /* no keyboard, or too narrow */
     .bar { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-           display: flex; gap: 8px; padding: 8px; white-space: nowrap; }
+           display: flex; gap: 8px; padding: 8px; white-space: nowrap; width: max-content;
+           max-width: calc(100vw - 8px); box-sizing: border-box; }
+    .bar button { flex: 1 1 auto; min-width: 44px; }    /* wide enough for a finger */
+    @media (min-width: 361px) { .bar button { min-width: 76px; } }
+    @media (max-width: 360px) { .bar { gap: 5px; padding: 6px; } .bar button { padding: 0 6px; font-size: 14px; } }
     button { min-height: 46px; min-width: 76px; padding: 0 10px; border: 0; border-radius: 9px; cursor: pointer;
              font: inherit; font-size: 16px; font-weight: 600; background: #e5eaf1; color: #1d2733;
              touch-action: manipulation; user-select: none; -webkit-user-select: none; }
@@ -55,8 +59,8 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=5", "app/logic": "./logic.js?v=5", "app/view": "./view.js?v=5",
-                   "app/scl": "./scl.js?v=5", "app/wiring": "./wiring.js?v=5", "app/panel": "./panel.js?v=5" } }
+    { "imports": { "app/sim": "./sim.js?v=6", "app/logic": "./logic.js?v=6", "app/view": "./view.js?v=6",
+                   "app/scl": "./scl.js?v=6", "app/wiring": "./wiring.js?v=6", "app/panel": "./panel.js?v=6" } }
   </script>
 </head>
 <body>
@@ -65,7 +69,7 @@
     <h1>3D 输送机仿真</h1>
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
-    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 5</div>
+    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 6</div>
     <div class="hint keys">键盘：空格 开始/停止 · O 打开 SCL 文件<br>V 变量表 · S SCL · R 复位视角 · Esc 关闭</div>
   </div>
   <div id="table" class="table" hidden></div>
@@ -81,6 +85,6 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=5"></script>
+  <script type="module" src="./main.js?v=6"></script>
 </body>
 </html>
