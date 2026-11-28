@@ -3,7 +3,7 @@
 import { FbProgram } from 'app/scl';
 import { blockPlaces, autoWiring, cleanWiring, createSclScan, fits, accepts } from 'app/wiring';
 
-const EXAMPLE = './demo/FB_Demo_Line.scl?v=21';
+const EXAMPLE = './demo/FB_Demo_Line.scl?v=22';
 
 function element(tag, text, className) {
   const out = document.createElement(tag);

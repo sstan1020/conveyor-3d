@@ -47,6 +47,15 @@ function joinScene() {
   return Object.assign(world, { bottomStrip: 0, stopPlate: false });
 }
 
+// a box reader reading a marked box, built by the machine itself
+function readerScene() {
+  const world = createWorld({ start: { x: -1.6, z: 0, angle: 0 }, parts: [{ type: 'straight', length: 3.2 }], eyes: [], readers: [{ part: 0, at: 1.9 }], end: 'exit' });
+  world.boxes = [{ id: 7, s: 1.75, prevS: 1.75, size: BOX, colour: 2, dest: 3, text: '螺丝' }];
+  world.io.inputs.Rd1 = true;
+  for (const id of world.motors) world.io.outputs[`${id}_Run`] = true;
+  return Object.assign(world, { bottomStrip: 0, stopPlate: false });
+}
+
 // ----- the list -----
 
 const U = 'U 形线';
@@ -63,6 +72,9 @@ const PARTS = [
   { group: '看得见的设备', name: '光电开关', used: [U, M, B], vars: 'B1：挡住时为开',
     text: '没挡住时光束是红色（如图），被箱子挡住时变绿色。',
     scene: () => line(2.6, { sensors: [{ id: 'B1', at: 1.65 }], boxes: [{ s: 0.6 }] }) },
+  { group: '看得见的设备', name: '读箱器', used: [B], vars: 'Rd1 有箱子 · Rd1_Color · Rd1_Id · Rd1_Dest · Rd1_Text',
+    text: '装在线上或支线上任意位置。读出箱子的颜色（1红 2蓝 3绿 4黄）、编号、目的地号和文字，读数保持到下一个箱子。程序或 SCL 靠它做判断。',
+    scene: readerScene },
   { group: '看得见的设备', name: '末端挡板', used: [U, B], vars: '没有变量',
     text: '箱子停在挡板前，后面的箱子贴着排队。',
     scene: () => ({ ...line(3.2, { stopPlate: true, boxes: [{ s: 2.9 }, { s: 2.3 }, { s: 1.7 }] }), wideTurn: 42 }) },
@@ -70,8 +82,8 @@ const PARTS = [
     text: 'Pick 打开 0.6 秒后，光电处的箱子被取走。要再取下一个，先关掉 Pick。',
     scene: () => ({ ...line(2.6, { stopPlate: true, sensors: [{ id: 'B3', at: 2.55 }], blocked: ['B3'], boxes: [{ s: 2.3 }] }), wideTurn: 42 }) },
   { group: '看得见的设备', name: '箱子', used: [U, M, B], vars: '没有变量',
-    text: 'U 形线是 60 厘米的方箱；汇流样品是 60×40 厘米。相撞的箱子变红色。',
-    scene: () => line(3.4, { boxes: [{ s: 0.55 }, { s: 1.7, width: 0.4 }, { s: 2.85, width: 0.4, hit: true }] }) },
+    text: 'U 形线是 60 厘米的方箱；汇流样品是 60×40 厘米。“自己搭”里每个供箱口能选颜色，箱顶写编号、目的地号和文字。相撞的箱子加黑框，原色箱子还会变红。',
+    scene: () => line(3.4, { boxes: [{ s: 0.55, colour: 2, dest: 2, text: '轴承' }, { s: 1.7, colour: 3 }, { s: 2.85, hit: true }] }) },
   { group: '看不见但有作用的', name: '供箱口', used: [U, M, B], vars: '没有变量，皮带开着才供箱',
     text: '在皮带起点放新箱子。U 形线每批 8 个、间隔 2.4 秒，然后停 20 秒；汇流样品隔 5 到 12 秒不定。',
     scene: () => line(3.2, { boxes: [{ s: 0.3 }] }) },

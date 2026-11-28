@@ -204,12 +204,12 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=21", "app/logic": "./logic.js?v=21", "app/view": "./view.js?v=21",
-                   "app/scl": "./scl.js?v=21", "app/wiring": "./wiring.js?v=21", "app/panel": "./panel.js?v=21",
-                   "app/merge-sim": "./merge_sim.js?v=21", "app/merge-logic": "./merge_logic.js?v=21",
-                   "app/builder": "./builder.js?v=21", "app/build-logic": "./build_logic.js?v=21",
-                   "app/music": "./music.js?v=21", "app/operator": "./operator.js?v=21",
-                   "app/operator-core": "./operator_core.js?v=21" } }
+    { "imports": { "app/sim": "./sim.js?v=22", "app/logic": "./logic.js?v=22", "app/view": "./view.js?v=22",
+                   "app/scl": "./scl.js?v=22", "app/wiring": "./wiring.js?v=22", "app/panel": "./panel.js?v=22",
+                   "app/merge-sim": "./merge_sim.js?v=22", "app/merge-logic": "./merge_logic.js?v=22",
+                   "app/builder": "./builder.js?v=22", "app/build-logic": "./build_logic.js?v=22",
+                   "app/music": "./music.js?v=22", "app/operator": "./operator.js?v=22",
+                   "app/operator-core": "./operator_core.js?v=22" } }
   </script>
 </head>
 <body>
@@ -226,7 +226,7 @@
     <div id="about" class="hint" hidden></div>
     <div id="calib" class="calib" hidden><span id="calibText"></span><button id="calibrate">校准</button></div>
     <div id="legend" class="hint legend" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 21</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 22</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表 · P 操作台<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
@@ -264,7 +264,7 @@
       <h2>组件库</h2>
       <button id="partsClose">✕ 关闭</button>
     </div>
-    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。“自己搭”里能添加直线、弯道、光电、挡板、取货位和任意角度的汇入支线；按钮和灯在操作台里添加；分流还在做。</p>
+    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。“自己搭”里能添加直线、弯道、光电、读箱器、挡板、取货位和任意角度的汇入支线；按钮和灯在操作台里添加；分流还在做。</p>
     <div id="partsList"></div>
   </div>
 
@@ -272,14 +272,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=21"></script>
+  <script type="module" src="./main.js?v=22"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=21"></script>
-  <script type="module" src="./update.js?v=21"></script>
-  <script type="module" src="./parts.js?v=21"></script>
-  <script type="module" src="./sound.js?v=21"></script>
-  <script type="module" src="./awake.js?v=21"></script>
-  <script type="module" src="./install.js?v=21"></script>
+  <script type="module" src="./share.js?v=22"></script>
+  <script type="module" src="./update.js?v=22"></script>
+  <script type="module" src="./parts.js?v=22"></script>
+  <script type="module" src="./sound.js?v=22"></script>
+  <script type="module" src="./awake.js?v=22"></script>
+  <script type="module" src="./install.js?v=22"></script>
 </body>
 </html>

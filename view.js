@@ -15,6 +15,9 @@ const STANDING = 0x8d97a6;
 const SELECTED = 0xff9f1a;   // frame of the part being edited
 const EYE_ON = 0x19d267;     // light beam of a blocked photo eye
 const EYE_OFF = 0xc9453c;
+const READER_OFF = 0x3b82c4; // beam of a box reader that sees nothing
+// box colours by the number a box reader tells: [body, edges]
+const BOX_LOOKS = { 1: [0xd9453a, 0x6d150e], 2: [0x3a7bd0, 0x10335f], 3: [0x4ca34c, 0x1a4a1a], 4: [0xf0c419, 0x7a5f00] };
 
 // coveredTop: how many pixels at the top a tall screen has covered by the card
 export function createView(container, world, coveredTop = () => 0) {
@@ -64,6 +67,11 @@ export function createView(container, world, coveredTop = () => 0) {
       machine.add(model);
       beams.set(sensor.id, beam);
     }
+    for (const reader of world.readers ?? []) {
+      const { model, beam } = buildSensor(reader.path ?? world.path, reader, true);
+      machine.add(model);
+      beams.set(reader.id, beam);
+    }
   }
   buildMachine();
 
@@ -79,9 +87,14 @@ export function createView(container, world, coveredTop = () => 0) {
       present.add(box.id);
       if (boxModels.has(box.id)) continue;
       const width = box.width ?? box.size;
-      const shape = `${box.size}x${width}`;
-      if (!boxShapes.has(shape)) boxShapes.set(shape, buildBox(box.size, width));
+      const shape = `${box.size}x${width}x${box.colour ?? 0}`;
+      if (!boxShapes.has(shape)) boxShapes.set(shape, buildBox(box.size, width, BOX_LOOKS[box.colour]));
       const model = boxShapes.get(shape).clone();
+      if (box.dest || box.text) {    // its information, written on top
+        const label = buildLabel(box, width);
+        model.add(label);
+        model.userData.label = label;
+      }
       boxModels.set(box.id, model);
       scene.add(model);
     }
@@ -92,11 +105,23 @@ export function createView(container, world, coveredTop = () => 0) {
     }
   }
 
+  // a label has its own picture and a hit frame its own bars: given back when the box is gone
+  function forget(model) {
+    const { label, frame } = model.userData;
+    if (label) {
+      label.geometry.dispose();
+      label.material.map.dispose();
+      label.material.dispose();
+    }
+    frame?.traverse((bar) => { bar.geometry?.dispose(); bar.material?.dispose(); });
+  }
+
   function liftLeavingBoxes() {
     leaving = leaving.filter(({ model, since, height }) => {
       const part = (performance.now() - since) / 450;
       if (part >= 1) {
         scene.remove(model);
+        forget(model);
         return false;
       }
       model.position.y = height + part * 1.1;
@@ -227,9 +252,9 @@ export function createView(container, world, coveredTop = () => 0) {
         part.geometry?.dispose();
         if (part.material) { part.material.map?.dispose(); part.material.dispose(); }
       });
-      for (const model of boxModels.values()) scene.remove(model);
+      for (const model of boxModels.values()) { scene.remove(model); forget(model); }
       boxModels.clear();
-      for (const { model } of leaving) scene.remove(model);
+      for (const { model } of leaving) { scene.remove(model); forget(model); }
       leaving = [];
       world = next;
       buildMachine();
@@ -260,14 +285,19 @@ export function createView(container, world, coveredTop = () => 0) {
           : worldNow.io.outputs[`${motor}_Run`] ? RUNNING : STANDING);
       }
       for (const [id, material] of beams) {
-        material.color.setHex(worldNow.io.inputs[id] ? EYE_ON : EYE_OFF);
+        material.color.setHex(worldNow.io.inputs[id] ? EYE_ON : material.userData.off ?? EYE_OFF);
       }
       matchBoxModels(worldNow.boxes);
       for (const box of worldNow.boxes) {
         const s = box.prevS + (box.s - box.prevS) * between;
         const pose = boxPose(box.path ?? worldNow.path, s, box.size);
         const model = boxModels.get(box.id);
-        if (box.hit) model.material = hitMaterial;
+        if (box.hit && !model.userData.hit) {
+          model.userData.hit = true;
+          if (!box.colour) model.material = hitMaterial;    // plain cardboard turns red
+          model.userData.frame = hitFrame(box.size, box.width ?? box.size);
+          model.add(model.userData.frame);    // and every hit box gets a black frame on top
+        }
         model.position.set(pose.x, BELT_TOP + box.size / 2, pose.z);
         model.rotation.y = -pose.angle;
       }
@@ -482,36 +512,89 @@ function buildConveyor(sharedPath, conveyor) {
   return { model, frame: frameBar.material };
 }
 
-function buildSensor(path, sensor) {
+// a photo eye, or with reader = true a box reader: the same beam, with a reading head above
+function buildSensor(path, sensor, reader = false) {
   const model = new THREE.Group();
   const pose = poseOnPath(path, sensor.at);
   const reach = BEAM_REACH;
 
   for (const side of [-1, 1]) {
-    const post = block(0.07, 0.62, 0.07, 0x454e5c);
-    post.position.set(...beside(pose, side * reach, BELT_TOP + 0.05));
+    const post = reader ? block(0.07, 1.16, 0.07, 0x2a4d78) : block(0.07, 0.62, 0.07, 0x454e5c);
+    post.position.set(...beside(pose, side * reach, BELT_TOP + (reader ? 0.32 : 0.05)));
     post.rotation.y = -pose.angle;
     model.add(post);
   }
+  if (reader) {    // the bar across and the head, high enough for a box to pass under
+    for (const [length, height, width, y] of [[0.07, 0.07, reach * 2 + 0.07, 0.9], [0.24, 0.12, 0.34, 0.81]]) {
+      const part = block(length, height, width, 0x2a4d78);
+      part.position.set(pose.x, BELT_TOP + y, pose.z);
+      part.rotation.y = -pose.angle;
+      model.add(part);
+    }
+  }
 
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, reach * 2), new THREE.MeshBasicMaterial({ color: EYE_OFF }));
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, reach * 2),
+    new THREE.MeshBasicMaterial({ color: reader ? READER_OFF : EYE_OFF }));
+  if (reader) beam.material.userData.off = READER_OFF;
   beam.position.set(pose.x, BELT_TOP + 0.3, pose.z);
   beam.rotation.y = -pose.angle;
   model.add(beam);
 
   const plate = namePlate(sensor.id);
-  plate.position.set(...beside(pose, -(reach + 0.15), BELT_TOP + 0.62));
+  plate.position.set(...beside(pose, -(reach + 0.15), BELT_TOP + (reader ? 1.06 : 0.62)));
   model.add(plate);
 
   return { model, beam: beam.material };
 }
 
-function buildBox(size, width) {
-  const model = block(size, size, width, 0xe0953f);    // length along travel, height, width across
+function buildBox(size, width, [body, edge] = [0xe0953f, 0x5e3608]) {
+  const model = block(size, size, width, body);    // length along travel, height, width across
   const edges = new THREE.LineSegments(
     new THREE.EdgesGeometry(model.geometry),
-    new THREE.LineBasicMaterial({ color: 0x5e3608 }),
+    new THREE.LineBasicMaterial({ color: edge }),
   );
   model.add(edges);
   return model;
+}
+
+// thick black bars round the top of a box that has hit another one
+function hitFrame(size, width) {
+  const frame = new THREE.Group();
+  const black = new THREE.MeshBasicMaterial({ color: 0x14110f });
+  for (const [long, deep, x, z] of [[size, 0.05, 0, width / 2], [size, 0.05, 0, -width / 2], [0.05, width, size / 2, 0], [0.05, width, -size / 2, 0]]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(long, 0.05, deep), black);
+    bar.position.set(x, size / 2, z);
+    frame.add(bar);
+  }
+  return frame;
+}
+
+// the label on top of a box: its number, and its destination and text if it has them
+function buildLabel(box, width) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const draw = canvas.getContext('2d');
+  draw.fillStyle = '#ffffff';
+  draw.fillRect(0, 0, 256, 256);
+  draw.strokeStyle = '#1d2733';
+  draw.lineWidth = 8;
+  draw.strokeRect(4, 4, 248, 248);
+  const lines = [`#${box.id}`, ...(box.dest ? [`目的地 ${box.dest}`] : []), ...(box.text ? [box.text] : [])];
+  draw.fillStyle = '#1d2733';
+  draw.textAlign = 'center';
+  draw.textBaseline = 'middle';
+  lines.forEach((line, i) => {
+    let font = 64;
+    do { draw.font = `bold ${font}px system-ui, "Microsoft YaHei", sans-serif`; font -= 4; } while (draw.measureText(line).width > 226 && font > 20);
+    draw.fillText(line, 128, 128 + (i - (lines.length - 1) / 2) * 76);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(box.size * 0.8, width * 0.8),
+    new THREE.MeshBasicMaterial({ map: texture }));
+  label.rotation.x = -Math.PI / 2;
+  label.position.y = box.size / 2 + 0.003;
+  return label;
 }

@@ -36,6 +36,22 @@ export function pieceOf(part) {
   return { length: part.length };
 }
 
+// the colours a box can have; the number is what a box reader tells (0 = plain cardboard)
+export const BOX_COLOURS = { plain: 0, red: 1, blue: 2, green: 3, yellow: 4 };
+
+// What one supply puts on its boxes. colour: one of BOX_COLOURS, 'cycle' (red, blue, green,
+// yellow in turn) or 'random'. dest and text: lists used in turn.
+const marking = (spec) => ({ colour: spec?.colour ?? 'plain', dest: spec?.dest ?? [], text: spec?.text ?? [], made: 0 });
+
+function mark(world, box, supply) {
+  const turn = supply.made++;
+  const colour = supply.colour === 'cycle' ? (turn % 4) + 1
+    : supply.colour === 'random' ? 1 + Math.floor(world.random() * 4) : BOX_COLOURS[supply.colour] ?? 0;
+  if (colour) box.colour = colour;
+  if (supply.dest.length) box.dest = supply.dest[turn % supply.dest.length];
+  if (supply.text.length) box.text = supply.text[turn % supply.text.length];
+}
+
 export const JOIN_RADIUS = 0.4;    // the small bend where a branch turns into the line
 const BELT_HALF = 0.5;             // half the width of a belt
 
@@ -98,7 +114,10 @@ export function createWorld(layout = U_LINE) {
   if (pickEye) sensors.push(pickEye);
   sensors.sort((a, b) => a.at - b.at);
 
-  // branches: their motors and eyes get the numbers after those of the line
+  // box readers on the line, numbered along it: Rd1, Rd2, ...
+  const readers = (layout.readers ?? []).map((reader) => ({ at: parts[reader.part].from + reader.at })).sort((a, b) => a.at - b.at);
+
+  // branches: their motors, eyes and readers get the numbers after those of the line
   const openings = [];
   const branches = (layout.branches ?? []).map((spec, k) => {
     const joinS = parts[spec.part].from + spec.at;
@@ -115,20 +134,25 @@ export function createWorld(layout = U_LINE) {
     const under = parts.find((part) => joinS <= part.to) ?? parts.at(-1);
     conveyors.push({ id: `${id}-bend`, motor: under.id, path: route.path, from: drawTo, to: route.joinAt, lineOnly: true });
     for (const eye of spec.eyes ?? []) sensors.push({ at: eye.at, path: route.path, branch: k });
+    for (const reader of spec.readers ?? []) readers.push({ at: reader.at, path: route.path, branch: k });
     return {
       id, path: route.path, joinAt: route.joinAt, joinS,
       offset: joinS - route.joinAt,    // place on its own way + offset = place on the line
       handOver: reaches(route, join, spec.side, 0, BELT_HALF).s,    // its middle is over the line belt from here
-      feeder: { every: spec.every ?? 5, timeLeft: 0.7 * (k + 1) },
+      feeder: { every: spec.every ?? 5, timeLeft: 0.7 * (k + 1), marking: marking(spec) },
     };
   });
   for (const part of parts) part.openings = openings;
   sensors.forEach((sensor, i) => { sensor.id = `B${i + 1}`; });
+  readers.forEach((reader, i) => { reader.id = `Rd${i + 1}`; });
 
   const supply = layout.supply ?? { every: 3, perBatch: Infinity, pause: 0 };
   const motors = [...parts.map((part) => part.id), ...branches.map((branch) => branch.id)];
   const inputs = { Start: false, Stop: false };
   for (const sensor of sensors) inputs[sensor.id] = false;
+  for (const { id } of readers) {
+    Object.assign(inputs, { [id]: false, [`${id}_Color`]: 0, [`${id}_Id`]: 0, [`${id}_Dest`]: 0, [`${id}_Text`]: '' });
+  }
   motors.forEach((_, i) => { inputs[`Enc${i + 1}`] = false; });
   const outputs = {};
   for (const id of motors) { outputs[`${id}_Run`] = false; outputs[`${id}_Speed`] = 0; }
@@ -143,13 +167,15 @@ export function createWorld(layout = U_LINE) {
     branches,
     conveyors,
     sensors,
+    readers,
     collisions: 0,    // boxes that came together from different belts and cut into each other
     hitPairs: new Set(),
     stopPlate: layout.end !== 'exit',
     // lifts the box off at the pick eye
     picker: { sensorId: pickEye?.id ?? null, gripTime: 0, done: false, taken: 0 },
     // supplies the line: a batch of boxes, then a rest
-    feeder: { every: supply.every, perBatch: supply.perBatch, pause: supply.pause, timeLeft: 0, inBatch: 0 },
+    feeder: { every: supply.every, perBatch: supply.perBatch, pause: supply.pause, timeLeft: 0, inBatch: 0, marking: marking(supply) },
+    random: randomNumbers(),    // for a random box colour; the same line gives the same boxes
     beltTravel: motors.map(() => 0),    // micrometres each belt has run, for the encoders (whole numbers: no drift)
     delivered: 0,    // boxes that left at an open end
     // the variable table: all the program may see and all it may command
@@ -275,7 +301,37 @@ export function stepWorld(world, dt = SCAN) {
   stepFeeder(world, dt);
   for (const branch of world.branches) stepBranchFeeder(world, branch, dt);
   readSensors(world);
+  readBoxes(world);
   stepEncoders(world, dt);
+}
+
+const randomNumbers = (seed = 7) => {
+  let state = seed * 7907 + 13;
+  return () => (state = (state * 48271) % 2147483647) / 2147483647;
+};
+
+// A box reader tells what is on the box in its beam, and keeps it until the next box comes (like a
+// barcode reader). With two boxes in the beam it reads the one whose middle is nearer.
+function readBoxes(world) {
+  const { inputs } = world.io;
+  for (const reader of world.readers) {
+    const way = reader.path ?? world.path;
+    const eye = poseOnPath(way, reader.at);
+    let found = null;
+    let nearest = Infinity;
+    for (const box of world.boxes) {
+      if (!boxCutsBeam(way, box, reader.at, wayOf(world, box))) continue;
+      const pose = boxPose(wayOf(world, box), box.s, box.size);
+      const away = Math.hypot(pose.x - eye.x, pose.z - eye.z);
+      if (away < nearest) { found = box; nearest = away; }
+    }
+    inputs[reader.id] = found !== null;
+    if (!found) continue;
+    inputs[`${reader.id}_Color`] = found.colour ?? 0;
+    inputs[`${reader.id}_Id`] = found.id;
+    inputs[`${reader.id}_Dest`] = found.dest ?? 0;
+    inputs[`${reader.id}_Text`] = found.text ?? '';
+  }
 }
 
 // Boxes from different belts do not keep clear by themselves: judged from their real shapes.
@@ -417,6 +473,7 @@ function stepFeeder(world, dt) {
     && touchingPlace(world.path, box, other, wayOf(world, other), lineS(world, other)) < s - 1e-9);
   if (noRoom || spaceTaken(world, world.path, box)) return;    // wait until the last box has moved on
 
+  mark(world, box, feeder.marking);
   world.boxes.push(box);
   world.nextBoxId++;
   feeder.inBatch++;
@@ -438,6 +495,7 @@ function stepBranchFeeder(world, branch, dt) {
   const box = { id: world.nextBoxId, s, prevS: s, size: BOX_SIZE, path: branch.path, branch: index };
   if (world.boxes.some((other) => other.branch === index && other.s < 2 && touchingPlace(branch.path, box, other) < s - 1e-9)) return;
   if (spaceTaken(world, branch.path, box)) return;
+  mark(world, box, feeder.marking);
   world.boxes.push(box);
   world.nextBoxId++;
   feeder.timeLeft = feeder.every;

@@ -65,6 +65,10 @@ const SAMPLES = {
       + (w.branches.length ? ` · 撞车 ${w.collisions} 次` : ''),
     // motor n is a part of the line, or after the last part a branch
     nameOf: (key, w) => {
+      const [, reader, what] = /^Rd(\d+)(?:_(Color|Id|Dest|Text))?$/.exec(key) ?? [];
+      if (reader) {
+        return `读箱器 ${reader} ${{ Color: '读到的颜色（1红 2蓝 3绿 4黄 0原色）', Id: '读到的编号', Dest: '读到的目的地号', Text: '读到的文字' }[what] ?? '前面有箱子'}`;
+      }
       const [, kind, n, field] = /^(B|Enc|M)(\d+)(?:_(Run|Speed))?$/.exec(key) ?? [];
       if (kind === 'B') return `光电 ${n}`;
       const where = n > w.parts.length ? `支线 ${n - w.parts.length} ` : `第 ${n} 段`;
@@ -404,7 +408,8 @@ function setText(element, text) {
 function showNumbers() {
   if (editing) {
     const branchNote = world.branches.length ? ` · 支线 ${world.branches.length} 条` : '';
-    setText(readout, `✎ 编辑中 · 输送机 ${world.parts.length} 段${branchNote} · 光电 ${world.sensors.length} 个`);
+    const readerNote = world.readers.length ? ` · 读箱器 ${world.readers.length} 个` : '';
+    setText(readout, `✎ 编辑中 · 输送机 ${world.parts.length} 段${branchNote} · 光电 ${world.sensors.length} 个${readerNote}`);
     setText(programLine, '新零件接在最后。改好后点“运行”。');
     return;
   }

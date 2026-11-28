@@ -8,6 +8,9 @@ const STARTER = { parts: [{ type: 'straight', length: 3, speed: 0.5 }], eyes: []
 const MOST_PARTS = 30;
 const MOST_EYES = 12;             // on the line and on the branches together
 const MOST_BRANCHES = 6;
+const MOST_READERS = 6;           // box readers, on the line and on the branches together
+const COLOUR_CHOICES = [['plain', '原色'], ['red', '红'], ['blue', '蓝'], ['green', '绿'], ['yellow', '黄'],
+  ['cycle', '轮流：红蓝绿黄'], ['random', '随机']];
 const SHORTEST_PART = 0.8;    // metres, for a curve measured along its middle line
 
 // ----- the list of parts -----
@@ -24,6 +27,16 @@ export function eyePlace(length, angle) {
   const a = (angle * Math.PI) / 180;
   return Math.max(0, Math.floor((length - (1.0 - JOIN_RADIUS * (1 - Math.cos(a))) / Math.sin(a)) * 100) / 100);
 }
+// what a supply puts on its boxes: a colour, and lists of destinations and texts used in turn
+export function markingOf(raw) {
+  const split = (value, between) => (Array.isArray(value) ? value : String(value ?? '').split(between));
+  return {
+    colour: COLOUR_CHOICES.some(([key]) => key === raw?.colour) ? raw.colour : 'plain',
+    dest: split(raw?.dest, /[^0-9]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 999).slice(0, 8),
+    text: split(raw?.text, /[,，、;；]/).map((one) => String(one).trim().slice(0, 8)).filter(Boolean).slice(0, 8),
+  };
+}
+export const readerCount = (layout) => layout.readers.length + layout.branches.reduce((sum, b) => sum + b.readers.length, 0);
 export const eyeCount = (layout) => layout.eyes.length + layout.branches.reduce((sum, b) => sum + b.eyes.length, 0);
 
 // Turns anything (a typed value, something kept from before) into a list that can be built.
@@ -43,6 +56,11 @@ export function tidy(raw) {
     .slice(0, MOST_EYES)
     .map((eye) => ({ part: eye.part, at: number(eye.at, 0.5, 0, floorTo(partLength(parts[eye.part]))) }));
   let room = MOST_EYES - eyes.length;
+  const readers = (Array.isArray(raw?.readers) ? raw.readers : [])
+    .filter((reader) => onPart(reader?.part))
+    .slice(0, MOST_READERS)
+    .map((reader) => ({ part: reader.part, at: number(reader.at, 0.5, 0, floorTo(partLength(parts[reader.part]))) }));
+  let readerRoom = MOST_READERS - readers.length;
   const branches = (Array.isArray(raw?.branches) ? raw.branches : [])
     .filter((branch) => onPart(branch?.part) && parts[branch.part].type === 'straight')
     .slice(0, MOST_BRANCHES)
@@ -52,6 +70,9 @@ export function tidy(raw) {
       const own = (Array.isArray(branch.eyes) ? branch.eyes : []).slice(0, room)
         .map((eye) => ({ at: number(eye.at, eyePlace(length, angle), 0, length) }));
       room -= own.length;
+      const ownReaders = (Array.isArray(branch.readers) ? branch.readers : []).slice(0, readerRoom)
+        .map((reader) => ({ at: number(reader.at, eyePlace(length, angle), 0, length) }));
+      readerRoom -= ownReaders.length;
       const half = floorTo(parts[branch.part].length / 2);
       return {
         part: branch.part,
@@ -62,11 +83,13 @@ export function tidy(raw) {
         speed: number(branch.speed, 0.5, 0.05, 2),
         every: number(branch.every, 5, 1, 60),
         eyes: own,
+        readers: ownReaders,
+        ...markingOf(branch),
       };
     });
   const end = ['exit', 'stop', 'pick'].includes(raw?.end) ? raw.end : 'stop';
   const every = number(raw?.supply?.every, 3, 1, 60);
-  return { parts, eyes, branches, end, supply: { every, perBatch: Infinity, pause: 0 } };
+  return { parts, eyes, readers, branches, end, supply: { every, perBatch: Infinity, pause: 0, ...markingOf(raw?.supply) } };
 }
 
 // the starting list made from the U line sample
@@ -113,7 +136,7 @@ export function branchOverlaps(world) {
 // The photo eyes of branches whose beam a box on the line can cut: the numbers of those eyes.
 // Judged by the machine's own beam check, with a box at every place of the line.
 export function eyesSeeingLine(world) {
-  return world.sensors.filter((sensor) => {
+  return [...world.sensors, ...(world.readers ?? [])].filter((sensor) => {
     if (sensor.branch === undefined) return false;
     for (let s = 0.3; s <= world.end; s += 0.05) {
       if (boxCutsBeam(sensor.path, { s, size: 0.6 }, sensor.at, world.path)) return true;
@@ -137,6 +160,25 @@ function row(label, control) {
   const out = element('label', undefined, 'field');
   out.append(element('span', label), control);
   return out;
+}
+
+function textField(value, hint, onChange) {
+  const input = element('input');
+  input.type = 'text';
+  input.value = value;
+  input.placeholder = hint;
+  input.maxLength = 60;
+  input.addEventListener('change', () => onChange(input.value));
+  return input;
+}
+
+// the settings of what a supply puts on its boxes
+function markingRows(spec, set) {
+  return [
+    row('箱子颜色', choice(COLOUR_CHOICES, spec.colour, set('colour'))),
+    row('目的地号（轮流用）', textField(spec.dest.join(','), '例如 1,2,3', set('dest'))),
+    row('箱子文字（轮流用）', textField(spec.text.join(','), '例如 螺丝,轴承', set('text'))),
+  ];
 }
 
 function numberField(value, step, onChange) {
@@ -206,7 +248,8 @@ export function createBuilder({ panel, onChange }) {
   const copy = () => ({
     parts: layout.parts.map((p) => ({ ...p })),
     eyes: layout.eyes.map((e) => ({ ...e })),
-    branches: layout.branches.map((b) => ({ ...b, eyes: b.eyes.map((e) => ({ ...e })) })),
+    readers: layout.readers.map((e) => ({ ...e })),
+    branches: layout.branches.map((b) => ({ ...b, eyes: b.eyes.map((e) => ({ ...e })), readers: b.readers.map((e) => ({ ...e })) })),
     end: layout.end,
     supply: { ...layout.supply },
   });
@@ -233,6 +276,20 @@ export function createBuilder({ panel, onChange }) {
     return true;
   }
 
+  // a box reader goes on what is chosen, like a photo eye
+  function addReader() {
+    if (readerCount(layout) >= MOST_READERS) return false;
+    const next = copy();
+    if (selected.branch === null) {
+      next.readers.push({ part: selected.part, at: Math.round((partLength(layout.parts[selected.part]) / 2) * 100) / 100 });
+    } else {
+      const branch = next.branches[selected.branch];
+      branch.readers.push({ at: eyePlace(branch.length, branch.angle) });
+    }
+    change(next);
+    return true;
+  }
+
   function addBranch() {
     if (layout.branches.length >= MOST_BRANCHES) return false;
     const next = copy();
@@ -246,6 +303,7 @@ export function createBuilder({ panel, onChange }) {
       speed: 0.5,
       every: 5,
       eyes: eyeCount(layout) < MOST_EYES ? [{ at: eyePlace(length, 45) }] : [],
+      readers: [],
     });
     change(next, { part: selected.part, branch: next.branches.length - 1 });
     return true;
@@ -258,6 +316,7 @@ export function createBuilder({ panel, onChange }) {
     const next = copy();
     next.parts.splice(gone, 1);
     next.eyes = next.eyes.filter((eye) => eye.part !== gone).map(moved);
+    next.readers = next.readers.filter((reader) => reader.part !== gone).map(moved);
     next.branches = next.branches.filter((branch) => branch.part !== gone).map(moved);
     change(next, { part: gone - 1, branch: null });
   }
@@ -310,7 +369,17 @@ export function createBuilder({ panel, onChange }) {
         (value) => { const next = copy(); next.eyes[i].at = value; change(next); },
         () => { const next = copy(); next.eyes.splice(i, 1); change(next); }));
     });
+    layout.readers.map((reader, i) => ({ reader, i })).filter(({ reader }) => reader.part === index).forEach(({ reader, i }) => {
+      const at = world.parts[reader.part].from + reader.at;
+      const name = world.readers.find((one) => !one.path && Math.abs(one.at - at) < 1e-9)?.id ?? '读箱器';
+      out.push(eyeRow(name, '这段', reader.at,
+        (value) => { const next = copy(); next.readers[i].at = value; change(next); },
+        () => { const next = copy(); next.readers.splice(i, 1); change(next); }));
+    });
     const actions = element('div', undefined, 'templates');
+    const reading = button('＋读箱器', () => addReader());
+    reading.disabled = readerCount(layout) >= MOST_READERS;
+    actions.append(reading);
     if (part.type === 'straight') {
       const join = button('＋汇入支线', () => addBranch());
       join.disabled = layout.branches.length >= MOST_BRANCHES;
@@ -335,6 +404,7 @@ export function createBuilder({ panel, onChange }) {
       row(`支线长度（米，最短 ${shortestBranch(branch.angle)}）`, numberField(branch.length, 0.1, set('length'))),
       row('速度（米/秒）', numberField(branch.speed, 0.05, set('speed'))),
       row('几秒来一个箱子', numberField(branch.every, 0.5, set('every'))),
+      ...markingRows(branch, set),
     ];
     // photo eyes of a branch are numbered after those of the line, in the order they are listed
     const names = world.sensors.filter((sensor) => sensor.branch === k).map((sensor) => sensor.id);
@@ -343,8 +413,16 @@ export function createBuilder({ panel, onChange }) {
         (value) => { const next = copy(); next.branches[k].eyes[i].at = value; change(next); },
         () => { const next = copy(); next.branches[k].eyes.splice(i, 1); change(next); }));
     });
+    const readerNames = world.readers.filter((reader) => reader.branch === k).map((reader) => reader.id);
+    branch.readers.forEach((reader, i) => {
+      out.push(eyeRow(readerNames[i] ?? '读箱器', '支线', reader.at,
+        (value) => { const next = copy(); next.branches[k].readers[i].at = value; change(next); },
+        () => { const next = copy(); next.branches[k].readers.splice(i, 1); change(next); }));
+    });
     const actions = element('div', undefined, 'templates');
-    actions.append(button('删除这条支线', removeBranch));
+    const reading = button('＋读箱器', () => addReader());
+    reading.disabled = readerCount(layout) >= MOST_READERS;
+    actions.append(reading, button('删除这条支线', removeBranch));
     out.push(actions);
     return out;
   }
@@ -384,6 +462,7 @@ export function createBuilder({ panel, onChange }) {
       row('末端', choice([['stop', '挡板（箱子排队）'], ['exit', '出口（箱子离开）'], ['pick', '取货位']], layout.end,
         (value) => { const next = copy(); next.end = value; change(next); })),
       row('主线几秒来一个箱子', numberField(layout.supply.every, 0.5, (value) => { const next = copy(); next.supply.every = value; change(next); })),
+      ...markingRows(layout.supply, (field) => (value) => { const next = copy(); next.supply[field] = value; change(next); }),
     );
     const templates = element('div', undefined, 'templates');
     templates.append(
