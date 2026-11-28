@@ -88,17 +88,32 @@
     .install button { flex: none; min-width: 0; min-height: 40px; font-size: 14px; }
     #installClose { min-width: 44px; min-height: 44px; padding: 0; background: transparent; color: #c3cdd9; }
     .table:not([hidden]) ~ .install { display: none; }    /* an open list covers the same place */
-    .update { position: fixed; z-index: 6; right: calc(12px + env(safe-area-inset-right, 0px)); top: 50%;
-              width: min(220px, calc(100vw - 24px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 8px;
-              padding: 12px 14px; border-radius: 12px; background: #1d2733; color: #fff; font-size: 14px; line-height: 1.5;
-              box-shadow: 0 2px 12px rgba(20, 35, 55, .3); }
-    .update button { min-height: 44px; }
+    .refresh.newer { background: #e8710a; color: #fff; }    /* a newer version is waiting (steady, no blinking) */
+    .refresh.second { top: calc(64px + env(safe-area-inset-top, 0px)); padding: 0 3px; font-size: 13px; }
+    /* the parts catalogue covers the whole screen */
+    .parts { position: fixed; z-index: 10; inset: 0; overflow-y: auto; background: #eef2f7; box-sizing: border-box;
+             padding: 0 calc(12px + env(safe-area-inset-right, 0px)) 24px calc(12px + env(safe-area-inset-left, 0px)); }
+    .partsHead { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+                 padding: calc(10px + env(safe-area-inset-top, 0px)) 0 8px; background: #eef2f7; }
+    .partsHead h2 { margin: 0; font-size: 18px; }
+    .parts h3 { margin: 16px 0 8px; font-size: 14px; color: #5d6b7d; }
+    .partsNote { margin: 0; font-size: 13px; line-height: 1.6; color: #5d6b7d; }
+    .partsGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+    .part { padding: 0 0 10px; overflow: hidden; border-radius: 12px; background: #fff;
+            box-shadow: 0 2px 10px rgba(20, 35, 55, .12); }
+    .partPicture { aspect-ratio: 36 / 22; background: #dfe6ee; }
+    .partPicture img, .partPicture svg { display: block; width: 100%; height: 100%; }
+    .part h4 { margin: 10px 12px 4px; font-size: 16px; }
+    .part p { margin: 4px 12px 0; font-size: 13px; line-height: 1.55; }
+    .part .partVars { font-family: ui-monospace, Consolas, "Microsoft YaHei", monospace; font-size: 12px; color: #1d4f86; }
+    .part .partUsed { font-size: 12px; color: #5d6b7d; }
+    .partsStage { position: fixed; left: -2000px; top: 0; width: 360px; height: 220px; }    /* off screen, for the photos */
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=11", "app/logic": "./logic.js?v=11", "app/view": "./view.js?v=11",
-                   "app/scl": "./scl.js?v=11", "app/wiring": "./wiring.js?v=11", "app/panel": "./panel.js?v=11",
-                   "app/merge-sim": "./merge_sim.js?v=11", "app/merge-logic": "./merge_logic.js?v=11" } }
+    { "imports": { "app/sim": "./sim.js?v=12", "app/logic": "./logic.js?v=12", "app/view": "./view.js?v=12",
+                   "app/scl": "./scl.js?v=12", "app/wiring": "./wiring.js?v=12", "app/panel": "./panel.js?v=12",
+                   "app/merge-sim": "./merge_sim.js?v=12", "app/merge-logic": "./merge_logic.js?v=12" } }
   </script>
 </head>
 <body>
@@ -112,10 +127,11 @@
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
     <div id="about" class="hint" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 11</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 12</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
+  <button id="openParts" class="refresh second" title="看看有哪些组件">组件库</button>
   <div id="table" class="table" hidden></div>
   <div id="scl" class="table" hidden></div>
   <div id="install" class="install" hidden>
@@ -131,20 +147,26 @@
     <button id="share">分享</button>
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
-  <!-- only shown when the page may not reload by itself, see update.js -->
-  <div id="update" class="update" hidden>
-    <span>有新版本。更新后要重新载入你的 SCL。</span>
-    <button id="updateButton" class="go">更新</button>
+
+  <div id="parts" class="parts" hidden>
+    <div class="partsHead">
+      <h2>组件库</h2>
+      <button id="partsClose">✕ 关闭</button>
+    </div>
+    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。目前还不能自己添加设备，两个样品是事先搭好的。</p>
+    <div id="partsList"></div>
   </div>
 
   <script>
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=11"></script>
-  <!-- on their own: updating, sharing and the install hint still work if the 3D part fails -->
-  <script type="module" src="./update.js?v=11"></script>
-  <script type="module" src="./share.js?v=11"></script>
-  <script type="module" src="./install.js?v=11"></script>
+  <script type="module" src="./main.js?v=12"></script>
+  <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
+       share.js first: it shows the messages of update.js -->
+  <script type="module" src="./share.js?v=12"></script>
+  <script type="module" src="./update.js?v=12"></script>
+  <script type="module" src="./parts.js?v=12"></script>
+  <script type="module" src="./install.js?v=12"></script>
 </body>
 </html>

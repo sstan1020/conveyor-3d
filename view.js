@@ -104,6 +104,7 @@ export function createView(container, world, coveredTop = () => 0) {
   let userHasMoved = false;
   controls.addEventListener('start', () => { userHasMoved = true; });
 
+  const strip = world.bottomStrip ?? BUTTON_STRIP;    // a catalogue picture has no buttons over it
   let wasTall = null;
   function resize() {
     const width = container.clientWidth;
@@ -114,14 +115,14 @@ export function createView(container, world, coveredTop = () => 0) {
     // the buttons cover the bottom strip: move the picture up by half of it. On a tall screen the
     // card covers the top, so the picture goes down again by a quarter of that. Its size stays.
     const down = tall ? Math.min(coveredTop(), height * 0.35) / 4 : 0;
-    camera.setViewOffset(width, height, 0, BUTTON_STRIP / 2 - down, width, height);
+    camera.setViewOffset(width, height, 0, strip / 2 - down, width, height);
     camera.updateProjectionMatrix();
 
     // keep the viewer's own angle, unless the phone was turned
     if (userHasMoved && tall === wasTall) return;
     userHasMoved = false;
     wasTall = tall;
-    const distance = fitCamera(camera, important, controls.target, (height - BUTTON_STRIP) / height, world.tallTurn);
+    const distance = fitCamera(camera, important, controls.target, (height - strip) / height, world.tallTurn, world.wideTurn);
     controls.maxDistance = distance * 2.5;
     // the point looked at stays within half the size of the line, so the line cannot be moved out of reach
     controls.cursor.copy(controls.target);
@@ -139,8 +140,11 @@ export function createView(container, world, coveredTop = () => 0) {
       window.removeEventListener('resize', resize);
       controls.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();    // a browser allows only a few 3D drawings at once
       renderer.domElement.remove();
     },
+    // the picture that is on screen now; call it straight after draw()
+    picture: () => renderer.domElement.toDataURL('image/png'),
     // back to the start view
     resetView() {
       controls.enableDamping = false;    // one update without damping stops the leftover glide
@@ -175,9 +179,9 @@ export function createView(container, world, coveredTop = () => 0) {
 }
 
 // Stand just far enough back that the whole line fits, on a wide PC screen and on a tall phone.
-function fitCamera(camera, area, target, freeHeight, tallTurn = -72) {
+function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = -25) {
   const tall = camera.aspect < 1;
-  const turn = THREE.MathUtils.degToRad(tall ? tallTurn : -25);    // tall screen: look more along the line
+  const turn = THREE.MathUtils.degToRad(tall ? tallTurn : wideTurn);    // tall screen: look more along the line
   const lift = THREE.MathUtils.degToRad(tall ? 44 : 36);
   const toCamera = new THREE.Vector3(
     Math.sin(turn) * Math.cos(lift),

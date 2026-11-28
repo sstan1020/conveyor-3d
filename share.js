@@ -10,6 +10,8 @@ function say(text, seconds = 3) {
   clearTimeout(hideAfter);
   hideAfter = setTimeout(() => { toast.hidden = true; }, seconds * 1000);
 }
+// other parts of the page ask for a message this way (update.js)
+addEventListener('sim3d-say', (event) => say(event.detail.text, event.detail.seconds));
 
 // only the page and the chosen sample: nothing else from the address is passed on
 function address() {

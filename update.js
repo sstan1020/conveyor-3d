@@ -1,16 +1,35 @@
 // Automatic update. A page that stays open (a phone app brought back, a window left open on a PC)
 // keeps its old files, so it asks for the newest version number itself:
 // every minute, when it comes back to the front, and when the connection returns.
-// A newer version: the page reloads. With your own SCL program loaded it only offers a button,
-// because a reload would throw the program away.
+// A newer version: the page reloads by itself and then says so. With your own SCL program loaded
+// it does not (a reload would throw the program away): the refresh button turns orange instead.
 const running = Number(new URL(import.meta.url).searchParams.get('v'));
 const ASK_EVERY = 60 * 1000;
 const TRY_AGAIN_AFTER = 10 * 60 * 1000;    // if a reload still gave the old version
 const NOTE_KEY = 'sim3d-reloaded-for';
 
-const notice = document.getElementById('update');
-// by hand: the button at the top right, and the button of the notice
-for (const id of ['refresh', 'updateButton']) document.getElementById(id).addEventListener('click', () => location.reload());
+const refresh = document.getElementById('refresh');
+refresh.addEventListener('click', () => location.reload());    // by hand, any time
+
+// share.js shows the short messages
+const say = (text, seconds) => dispatchEvent(new CustomEvent('sim3d-say', { detail: { text, seconds } }));
+
+// a newer version, but the page does not reload by itself: the button changes colour and stays so
+function offer() {
+  if (refresh.classList.contains('newer')) return;
+  refresh.classList.add('newer');
+  refresh.textContent = '更新';
+  say('有新版本：点右上角橙色的“更新”。载入的 SCL 要重新选。', 8);
+}
+
+// after a reload this page did by itself, say so once
+try {
+  const note = JSON.parse(sessionStorage.getItem(NOTE_KEY));
+  if (note !== null && note.version === running && !note.said) {
+    say(`已自动更新到版本 ${running}`, 6);
+    sessionStorage.setItem(NOTE_KEY, JSON.stringify({ ...note, said: true }));
+  }
+} catch { /* no place for the note: nothing to say */ }
 
 async function newestVersion() {
   // "?check" makes sw.js and the server's cache step aside, so this is what is published now
@@ -35,13 +54,13 @@ async function check() {
     const newest = await newestVersion();
     if (!(newest > running)) return;
     if (document.body.dataset.ownProgram || reloadedJustNow(newest)) {
-      notice.hidden = false;
+      offer();
       return;
     }
     try {
       sessionStorage.setItem(NOTE_KEY, JSON.stringify({ version: newest, at: Date.now() }));
     } catch {    // without a place for the note a loop could not be stopped: only offer the button
-      notice.hidden = false;
+      offer();
       return;
     }
     location.reload();
