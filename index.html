@@ -152,11 +152,11 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=17", "app/logic": "./logic.js?v=17", "app/view": "./view.js?v=17",
-                   "app/scl": "./scl.js?v=17", "app/wiring": "./wiring.js?v=17", "app/panel": "./panel.js?v=17",
-                   "app/merge-sim": "./merge_sim.js?v=17", "app/merge-logic": "./merge_logic.js?v=17",
-                   "app/builder": "./builder.js?v=17", "app/build-logic": "./build_logic.js?v=17",
-                   "app/music": "./music.js?v=17" } }
+    { "imports": { "app/sim": "./sim.js?v=18", "app/logic": "./logic.js?v=18", "app/view": "./view.js?v=18",
+                   "app/scl": "./scl.js?v=18", "app/wiring": "./wiring.js?v=18", "app/panel": "./panel.js?v=18",
+                   "app/merge-sim": "./merge_sim.js?v=18", "app/merge-logic": "./merge_logic.js?v=18",
+                   "app/builder": "./builder.js?v=18", "app/build-logic": "./build_logic.js?v=18",
+                   "app/music": "./music.js?v=18" } }
   </script>
 </head>
 <body>
@@ -172,7 +172,7 @@
     <div id="programName" class="hint">程序：演示逻辑</div>
     <div id="about" class="hint" hidden></div>
     <div id="legend" class="hint legend" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 17</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 18</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
@@ -216,13 +216,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=17"></script>
+  <script type="module" src="./main.js?v=18"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=17"></script>
-  <script type="module" src="./update.js?v=17"></script>
-  <script type="module" src="./parts.js?v=17"></script>
-  <script type="module" src="./sound.js?v=17"></script>
-  <script type="module" src="./install.js?v=17"></script>
+  <script type="module" src="./share.js?v=18"></script>
+  <script type="module" src="./update.js?v=18"></script>
+  <script type="module" src="./parts.js?v=18"></script>
+  <script type="module" src="./sound.js?v=18"></script>
+  <script type="module" src="./awake.js?v=18"></script>
+  <script type="module" src="./install.js?v=18"></script>
 </body>
 </html>

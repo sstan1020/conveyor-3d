@@ -2,41 +2,41 @@
 // come from a seeded generator, so a song sounds the same every time. Works with any audio
 // context, also an offline one for testing. No screen code here.
 
-// drums: what plays on each 16th of a bar (k kick, s snare, h hat, . nothing)
+// drums: what plays on each 16th of a bar (k kick, s snare, c clap, h hat, . nothing)
 const DRUMS = {
-  none: [],
-  soft: ['h...h...h...h...', 'k.......k.......'],
-  beat: ['k...s...k...s...', 'h.h.h.h.h.h.h.h.'],
-  lofi: ['k......k..k.....', '....s.......s...', 'h.h.h.hhh.h.h.h.'],
+  beat: ['k...k.k.k...k...', '....c.......c...', 'h.h.h.h.h.h.h.h.'],
+  bounce: ['k.....k.k.....k.', '....c.......c...', '..h...h...h...h.'],
   march: ['k...k...k...k...', '..s...s...s.s.ss'],
-  waltz: ['k...........', '....s...s...'],
-  dance: ['k...k...k...k...', '....s.......s...', '..h...h...h...h.'],
+  waltz: ['k...........', '....c...c...', '..h...h...h.'],
+  dance: ['k...k...k...k...', '....c.......c..c', '..h...h...h...hh'],
+  polka: ['k...k...k...k...', '..c...c...c...c.', 'h.h.h.h.h.h.h.h.'],
 };
 
 const SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], dorian: [0, 2, 3, 5, 7, 9, 10],
   lydian: [0, 2, 4, 6, 7, 9, 11], penta: [0, 2, 4, 7, 9, 12, 14] };
 
+// All songs are cheerful: bright keys, quick, short chords between the beats (strum), claps.
 // root: midi number of the key; chords: scale step of each bar's chord; bars: length of the song
 const song = (id, name, bpm, root, scale, chords, drums, lead, bass, more = {}) => (
-  { id, name, bpm, root, scale, chords, drums, lead, bass, pad: true, arp: false, beats: 4, bars: 32, ...more });
+  { id, name, bpm, root, scale, chords, drums, lead, bass, strum: true, pad: false, arp: false, beats: 4, bars: 32, ...more });
 
 export const TRACKS = [
-  song('morning', '晨光出线', 96, 60, 'major', [0, 4, 5, 3], 'soft', 'bell', 'half', { arp: true }),
-  song('factory', '车间节拍', 112, 57, 'minor', [0, 5, 2, 6], 'beat', 'pluck', 'pulse'),
-  song('light', '轻快输送', 124, 62, 'major', [0, 3, 4, 3], 'dance', 'square', 'octave'),
-  song('night', '夜班灯光', 74, 55, 'minor', [0, 3, 5, 4], 'lofi', 'soft', 'half'),
-  song('blue', '蓝色清晨', 84, 65, 'lydian', [0, 1, 0, 4], 'soft', 'flute', 'half', { arp: true }),
-  song('waltz', '齿轮圆舞曲', 132, 60, 'major', [0, 3, 4, 0], 'waltz', 'bell', 'walk', { beats: 3, pad: false }),
-  song('rain', '雨天仓库', 70, 53, 'dorian', [0, 3, 0, 6], 'lofi', 'pluck', 'half', { arp: true }),
-  song('friday', '周五收工', 118, 64, 'major', [0, 5, 3, 4], 'dance', 'pluck', 'pulse'),
-  song('bear', '小熊搬箱', 104, 67, 'penta', [0, 3, 4, 0], 'march', 'square', 'walk', { pad: false }),
-  song('cloud', '云上分拣', 66, 58, 'lydian', [0, 4, 1, 0], 'none', 'bell', 'half', { arp: true }),
-  song('merge', '慢慢汇流', 80, 62, 'dorian', [0, 6, 5, 3], 'soft', 'soft', 'half'),
-  song('encoder', '快乐编码器', 128, 60, 'major', [0, 4, 1, 4], 'beat', 'square', 'octave', { arp: true }),
-  song('stars', '星空传送带', 90, 52, 'minor', [0, 5, 3, 6], 'lofi', 'bell', 'pulse', { arp: true }),
-  song('coffee', '午后咖啡', 92, 59, 'major', [1, 4, 0, 5], 'lofi', 'flute', 'walk'),
-  song('robot', '机器人散步', 108, 50, 'dorian', [0, 0, 3, 4], 'march', 'square', 'pulse', { pad: false }),
-  song('harbour', '海风码头', 100, 69, 'major', [0, 2, 3, 4], 'beat', 'flute', 'half'),
+  song('morning', '晨光出线', 120, 60, 'major', [0, 4, 5, 3], 'bounce', 'bell', 'bounce'),
+  song('factory', '开工大吉', 128, 62, 'major', [0, 3, 4, 0], 'beat', 'pluck', 'octave'),
+  song('light', '轻快输送', 132, 62, 'major', [0, 3, 4, 3], 'dance', 'square', 'octave'),
+  song('night', '蹦蹦跳跳', 124, 67, 'penta', [0, 3, 0, 4], 'bounce', 'square', 'bounce'),
+  song('blue', '蓝天好天气', 116, 65, 'lydian', [0, 1, 4, 0], 'bounce', 'flute', 'walk', { arp: true }),
+  song('waltz', '齿轮圆舞曲', 156, 60, 'major', [0, 3, 4, 0], 'waltz', 'bell', 'walk', { beats: 3, strum: false, pad: true }),
+  song('rain', '雨后彩虹', 118, 64, 'major', [0, 5, 3, 4], 'bounce', 'bell', 'walk', { arp: true }),
+  song('friday', '周五收工', 130, 64, 'major', [0, 5, 3, 4], 'dance', 'pluck', 'octave'),
+  song('bear', '小熊搬箱', 126, 67, 'penta', [0, 3, 4, 0], 'polka', 'square', 'bounce'),
+  song('cloud', '云上蹦床', 122, 58, 'lydian', [0, 4, 1, 4], 'bounce', 'bell', 'bounce', { arp: true }),
+  song('merge', '汇流进行曲', 120, 62, 'major', [0, 0, 3, 4], 'march', 'square', 'walk'),
+  song('encoder', '快乐编码器', 138, 60, 'major', [0, 4, 5, 3], 'beat', 'square', 'octave', { arp: true }),
+  song('stars', '星星派对', 134, 57, 'major', [0, 3, 5, 4], 'dance', 'bell', 'pulse', { arp: true }),
+  song('coffee', '冰淇淋车', 146, 65, 'major', [0, 3, 4, 0], 'polka', 'bell', 'bounce'),
+  song('robot', '机器人跳舞', 128, 62, 'penta', [0, 0, 3, 4], 'dance', 'square', 'pulse'),
+  song('harbour', '海风码头', 124, 69, 'major', [0, 4, 3, 4], 'beat', 'flute', 'bounce'),
 ];
 
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
@@ -58,13 +58,16 @@ function seeded(text) {
   };
 }
 
-// the song's shape: 4 bars intro, then parts of 8 bars that go A A B A ...
+// the song's shape: 2 bars intro, then parts of 8 bars that go A A B A ...
+const INTRO = 2;
 function partOf(bar) {
-  if (bar < 4) return 'intro';
-  return Math.floor((bar - 4) / 8) % 4 === 2 ? 'B' : 'A';
+  if (bar < INTRO) return 'intro';
+  return Math.floor((bar - INTRO) / 8) % 4 === 2 ? 'B' : 'A';
 }
 
-const RHYTHMS = [[0, 4, 8, 12], [0, 3, 6, 8, 12], [0, 2, 4, 8, 10], [0, 6, 8, 14], [4, 6, 8, 12], [0, 8, 10, 12, 14], [0, 4, 6, 12]];
+// bouncy tune rhythms (16ths)
+const RHYTHMS = [[0, 2, 4, 6, 8, 12], [0, 3, 4, 7, 8, 11, 12, 14], [0, 2, 3, 6, 8, 10, 11, 14],
+  [0, 4, 6, 7, 8, 12, 14], [0, 2, 4, 8, 10, 12], [0, 3, 6, 8, 11, 12]];
 
 // All notes of one bar: { at (in 16ths), length (16ths), voice, midi, loud }
 export function barNotes(track, bar) {
@@ -74,10 +77,13 @@ export function barNotes(track, bar) {
   const out = [];
   const add = (at, length, voice, midi, loud) => { if (at < sixteenths) out.push({ at, length, voice, midi, loud }); };
 
-  if (track.pad) for (const step of [0, 2, 4]) add(0, sixteenths, 'pad', note(track, chord + step), 0.05);
+  if (track.pad) for (const step of [0, 2, 4]) add(0, sixteenths, 'pad', note(track, chord + step), 0.04);
+  // short chords between the beats, like a ukulele
+  if (track.strum) for (let at = 2; at < sixteenths; at += 4) for (const step of [0, 2, 4]) add(at, 1, 'pluck', note(track, chord + step), 0.045);
 
   const bassRoot = note(track, chord, -2);
-  if (track.bass === 'half') { add(0, sixteenths / 2, 'bass', bassRoot, 0.22); add(sixteenths / 2, sixteenths / 2, 'bass', bassRoot, 0.16); }
+  // bounce: the key note on the beat, the fifth between
+  if (track.bass === 'bounce') for (let at = 0; at < sixteenths; at += 4) { add(at, 2, 'bass', bassRoot, 0.2); add(at + 2, 2, 'bass', note(track, chord + 4, -2), 0.13); }
   if (track.bass === 'pulse') for (let at = 0; at < sixteenths; at += 2) add(at, 2, 'bass', bassRoot, at % 4 ? 0.12 : 0.2);
   if (track.bass === 'octave') for (let at = 0; at < sixteenths; at += 4) { add(at, 2, 'bass', bassRoot, 0.2); add(at + 2, 2, 'bass', bassRoot + 12, 0.12); }
   if (track.bass === 'walk') for (let at = 0, k = 0; at < sixteenths; at += 4, k++) add(at, 4, 'bass', note(track, chord + [0, 2, 4, 2][k % 4], -2), 0.2);
@@ -86,14 +92,14 @@ export function barNotes(track, bar) {
 
   // the tune: the same 8 bars every time a part comes back
   if (part !== 'intro') {
-    const random = seeded(`${track.id}-${part}-${(bar - 4) % 8}`);
+    const random = seeded(`${track.id}-${part}-${(bar - INTRO) % 8}`);
     const rhythm = RHYTHMS[Math.floor(random() * RHYTHMS.length)];
     let step = chord + [0, 2, 4][Math.floor(random() * 3)] + (part === 'B' ? 3 : 0);
     rhythm.forEach((at, i) => {
       const next = rhythm[i + 1] ?? sixteenths;
       add(at, Math.max(1, next - at), track.lead, note(track, step, 1), i === 0 ? 0.13 : 0.1);
-      step += [-2, -1, -1, 1, 1, 2, 0][Math.floor(random() * 7)];
-      step = Math.min(chord + 7, Math.max(chord - 3, step));
+      step += [-2, -1, 1, 1, 2, 2, 0][Math.floor(random() * 7)];    // leans upward, with skips
+      step = Math.min(chord + 7, Math.max(chord - 2, step));
     });
   }
 
@@ -102,11 +108,12 @@ export function barNotes(track, bar) {
     for (let at = 0; at < Math.min(sixteenths, line.length); at++) {
       const hit = line[at];
       if (hit === '.') continue;
-      if (part === 'intro' && hit === 's') continue;
-      add(at, 1, hit === 'k' ? 'kick' : hit === 's' ? 'snare' : 'hat', 0, hit === 'k' ? 0.32 : hit === 's' ? 0.12 : 0.05);
+      if (part === 'intro' && hit !== 'k' && hit !== 'h') continue;
+      const [voice, loud] = { k: ['kick', 0.3], s: ['snare', 0.12], c: ['clap', 0.16], h: ['hat', 0.05] }[hit];
+      add(at, 1, voice, 0, loud);
     }
   }
-  if (fill && track.drums !== 'none' && part !== 'intro') for (const at of [sixteenths - 3, sixteenths - 1]) add(at, 1, 'snare', 0, 0.07);
+  if (fill && part !== 'intro') for (const at of [sixteenths - 3, sixteenths - 1]) add(at, 1, 'snare', 0, 0.07);
   return out;
 }
 
@@ -170,6 +177,8 @@ const VOICES = {
     tone(c, shaped(c, out, t, loud, 0.003, 0.22), t, 0.22, 'sine', 130).frequency.exponentialRampToValueAtTime(45, t + 0.12);
   },
   snare(c, out, t, _length, _midi, loud) { hiss(c, out, t, 0.16, loud, 'bandpass', 1800); },
+  // a clap: three very short bursts one after the other
+  clap(c, out, t, _length, _midi, loud) { for (const [late, size] of [[0, 0.7], [0.012, 0.8], [0.024, 1]]) hiss(c, out, t + late, late === 0.024 ? 0.12 : 0.012, loud * size, 'bandpass', 1300); },
   hat(c, out, t, _length, _midi, loud) { hiss(c, out, t, 0.05, loud, 'highpass', 7000); },
   bass(c, out, t, length, midi, loud) { tone(c, lowpass(c, shaped(c, out, t, loud, 0.01, length), 520), t, length, 'triangle', frequency(midi)); },
   pad(c, out, t, length, midi, loud) {
