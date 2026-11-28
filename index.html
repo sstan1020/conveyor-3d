@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>3D 输送机仿真</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe6ee;
+                 font-family: system-ui, "Microsoft YaHei", sans-serif; }
+    #scene { position: fixed; inset: 0; }
+    #scene canvas { display: block; }
+    .card { position: fixed; left: calc(12px + env(safe-area-inset-left, 0px));
+            top: calc(12px + env(safe-area-inset-top, 0px)); max-width: calc(100vw - 52px); padding: 10px 14px;
+            border-radius: 12px; background: rgba(255, 255, 255, .93); color: #1d2733;
+            box-shadow: 0 2px 12px rgba(20, 35, 55, .14); }
+    .card h1 { margin: 0 0 4px; font-size: 17px; }
+    #readout { font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+    .hint { font-size: 12px; line-height: 1.5; color: #5d6b7d; }
+  </style>
+</head>
+<body>
+  <div id="scene"></div>
+  <div class="card">
+    <h1>3D 输送机仿真</h1>
+    <div id="readout">加载中…</div>
+    <div class="hint">单指拖动旋转 · 双指缩放</div>
+  </div>
+
+  <script>
+    // opened by double-clicking this file: the browser may not load the other files
+    if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
+  </script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
