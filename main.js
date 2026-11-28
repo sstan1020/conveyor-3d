@@ -37,6 +37,7 @@ const SAMPLES = {
     about: '箱子一碰光电就订位，轮到它的时间才放行',
     legend: [[MAIN_COLOUR, '主线订位'], [branchColour(0), '支线 1'], [branchColour(1), '支线 2'], [FILTER_COLOUR, '滤波']],
     scl: false,
+    buttons: ['Calib'],    // more push button inputs besides Start and Stop
     // flat frames on the belt: the places the control has booked, and its sensor filters
     frames: (w, scan, between) => {
       if (!scan.booked) return [];
@@ -45,8 +46,8 @@ const SAMPLES = {
     },
     counts: (w) => `已出线 ${w.delivered} 个 · 撞车 ${w.collisions} 次`,
     names: {
-      Start: '开始按钮', Stop: '停止按钮', B0: '主线进料等待光电', B1: '支线 1 等待光电', B2: '支线 2 等待光电',
-      Enc: '合流段编码器脉冲', M0_Run: '主线进料电机', M0_Speed: '主线进料速度', M1_Run: '支线 1 电机',
+      Start: '开始按钮', Stop: '停止按钮', Calib: '校准按钮', B0: '主线进料等待光电', B1: '支线 1 等待光电',
+      B2: '支线 2 等待光电', B3: '汇流后光电（校准用）', Enc: '合流段编码器脉冲', M0_Run: '主线进料电机', M0_Speed: '主线进料速度', M1_Run: '支线 1 电机',
       M1_Speed: '支线 1 速度', M2_Run: '支线 2 电机', M2_Speed: '支线 2 速度', M3_Run: '合流段电机',
       M3_Speed: '合流段速度', Lamp_Run: '运行灯',
     },
@@ -78,7 +79,8 @@ const builder = sampleName === 'build'
   ? createBuilder({ panel: builderPanel, onChange: (layout, selected) => afterEdit(layout, selected) })
   : null;
 let world = builder ? createWorld(builder.layout()) : sample.makeWorld();
-const buttonTime = { Start: 0, Stop: 0 };    // how long each push button input stays on
+// how long each push button input stays on
+const buttonTime = Object.fromEntries(['Start', 'Stop', ...(sample.buttons ?? [])].map((name) => [name, 0]));
 let due = 0;    // time that has passed but is not yet scanned
 let programScan = sample.makeLogic?.() ?? stoppedScan;    // the demo logic, or the user's SCL block
 let programName = sample.programName;
@@ -130,16 +132,50 @@ cellsButton.addEventListener('click', () => {
   legend.hidden = !(sample.legend && showFrames);
 });
 
+// ----- calibration (the sample whose logic measures its distances) -----
+
+const calibLine = document.getElementById('calib');
+const calibText = document.getElementById('calibText');
+const calibButton = document.getElementById('calibrate');
+const INFEED_NAMES = ['主线', '支线 1', '支线 2'];
+const distanceText = (distance) => INFEED_NAMES.map((name, k) => `${name} ${distance[`B${k}`]}`).join(' · ');
+let lastReport = 0;    // number of the last calibration that has been told
+
+function showCalibration() {
+  const now = programScan.calibration?.();
+  calibLine.hidden = !now;
+  if (!now) return;
+  const { running, report } = now;
+  // short names here: the card must stay small on a small phone
+  let lines = [`${now.measured ? '已校准' : '图纸'}距离（脉冲）`,
+    ['主', '支1', '支2'].map((name, k) => `${name} ${now.distance[`B${k}`]}`).join(' · ')];
+  if (running) {
+    const who = running.infeed === 0 ? '主线的' : `${INFEED_NAMES[running.infeed]} 的`;
+    if (!world.io.outputs.Lamp_Run) lines = ['校准暂停', '点“开始”继续'];
+    else if (running.counted !== null) lines = [`校准中：${who}箱子已放行`, `已数 ${running.counted} 脉冲`];
+    else if (running.clearing) lines = ['校准中', '等 B3 前面的箱子走完'];
+    else lines = ['校准中', `等${who}箱子到光电`];
+  }
+  setText(calibText, lines.join('\n'));
+  setText(calibButton, running ? '取消' : '校准');
+  if (report && report.number !== lastReport) {
+    lastReport = report.number;
+    const said = report.done ? `校准完成（脉冲）：${distanceText(now.distance)}` : '校准没有完成，距离保持原来的数';
+    dispatchEvent(new CustomEvent('sim3d-say', { detail: { text: said, seconds: 6 } }));
+  }
+}
+
 // run the first 45 s before showing anything, so a visitor does not meet an empty line
 if (!builder) for (let i = 0; i < 45 / SCAN; i++) plcScan();
+showCalibration();    // its line is part of the card, whose height the picture needs
 
 const card = document.querySelector('.card');
 const view = createView(document.getElementById('scene'), world, () => card.getBoundingClientRect().bottom);
 window.simWorld = world;    // lets a test look at the numbers
 window.simView = view;
 
-for (const [id, name] of [['start', 'Start'], ['stop', 'Stop']]) {
-  document.getElementById(id).addEventListener('click', () => { buttonTime[name] = 0.1; });
+for (const [id, name] of [['start', 'Start'], ['stop', 'Stop'], ['calibrate', 'Calib']]) {
+  if (name in buttonTime) document.getElementById(id).addEventListener('click', () => { buttonTime[name] = 0.1; });
 }
 
 // ----- variable table -----
@@ -325,6 +361,7 @@ function frame(now) {
   world.marks = sample.frames && showFrames ? sample.frames(world, programScan, due / SCAN) : [];
   view.draw(world, editing ? 1 : due / SCAN);
   showNumbers();
+  showCalibration();
   // sound.js listens and makes the effects of the line
   dispatchEvent(new CustomEvent('sim3d-frame', { detail: { world, booked: programScan.booked?.().places } }));
   requestAnimationFrame(frame);

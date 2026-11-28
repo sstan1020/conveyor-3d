@@ -34,12 +34,18 @@
     .samples a[aria-current] { background: #1d2733; color: #fff; }
     #readout { font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
     .hint { font-size: 12px; line-height: 1.5; color: #5d6b7d; }
+    .calib { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; line-height: 1.4;
+             font-variant-numeric: tabular-nums; }    /* the distances and the calibration button */
+    .calib span { flex: 1; min-width: 0; white-space: pre-line; }
+    .card .calib button { flex: none; min-width: 56px; min-height: 40px; padding: 0 10px; font-size: 14px; }
     .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; }    /* the frame colours, on a dark ground like the belt */
     .legend span { display: inline-flex; align-items: center; gap: 4px; }
     .legend i { width: 12px; height: 5px; margin: 0 2px; border: 2px solid; background: #1f242d;
                 outline: 2px solid #1f242d; }    /* dark around it too, so a white frame shows on the white card */
     .touch { display: none; }
     @media (pointer: coarse), (max-width: 600px) { .keys { display: none; } .touch { display: inline; } }    /* no keyboard, or too narrow */
+    /* a small phone: the card leaves out the explanation, so the line is not hidden behind it */
+    @media (max-width: 359px), (max-width: 600px) and (max-height: 640px) { #about { display: none !important; } }
     .bar { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
            display: flex; gap: 8px; padding: 8px; white-space: nowrap; width: max-content;
            max-width: calc(100vw - 8px); box-sizing: border-box; }
@@ -152,11 +158,11 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=18", "app/logic": "./logic.js?v=18", "app/view": "./view.js?v=18",
-                   "app/scl": "./scl.js?v=18", "app/wiring": "./wiring.js?v=18", "app/panel": "./panel.js?v=18",
-                   "app/merge-sim": "./merge_sim.js?v=18", "app/merge-logic": "./merge_logic.js?v=18",
-                   "app/builder": "./builder.js?v=18", "app/build-logic": "./build_logic.js?v=18",
-                   "app/music": "./music.js?v=18" } }
+    { "imports": { "app/sim": "./sim.js?v=19", "app/logic": "./logic.js?v=19", "app/view": "./view.js?v=19",
+                   "app/scl": "./scl.js?v=19", "app/wiring": "./wiring.js?v=19", "app/panel": "./panel.js?v=19",
+                   "app/merge-sim": "./merge_sim.js?v=19", "app/merge-logic": "./merge_logic.js?v=19",
+                   "app/builder": "./builder.js?v=19", "app/build-logic": "./build_logic.js?v=19",
+                   "app/music": "./music.js?v=19" } }
   </script>
 </head>
 <body>
@@ -171,8 +177,9 @@
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
     <div id="about" class="hint" hidden></div>
+    <div id="calib" class="calib" hidden><span id="calibText"></span><button id="calibrate">校准</button></div>
     <div id="legend" class="hint legend" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 18</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 19</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
@@ -216,14 +223,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=18"></script>
+  <script type="module" src="./main.js?v=19"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=18"></script>
-  <script type="module" src="./update.js?v=18"></script>
-  <script type="module" src="./parts.js?v=18"></script>
-  <script type="module" src="./sound.js?v=18"></script>
-  <script type="module" src="./awake.js?v=18"></script>
-  <script type="module" src="./install.js?v=18"></script>
+  <script type="module" src="./share.js?v=19"></script>
+  <script type="module" src="./update.js?v=19"></script>
+  <script type="module" src="./parts.js?v=19"></script>
+  <script type="module" src="./sound.js?v=19"></script>
+  <script type="module" src="./awake.js?v=19"></script>
+  <script type="module" src="./install.js?v=19"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ const INFEED_END = -2.0;          // x where the main line infeed hands over to 
 const MAIN_EYE_X = -2.2;          // photo eye where a main line box waits, like the branch eyes
 const JOINED = 'M3';              // motor of the joined line
 const POINT_X = 2.6;              // the point behind both joins that the distances are measured to
+const OUT_EYE = 'B3';             // photo eye at that point: with it the control can measure the distances
 const JOINS = [
   { id: 'M1', eye: 'B1', joinX: -0.8, eyeToJoin: 1.0 },    // metres from the branch eye to the join
   { id: 'M2', eye: 'B2', joinX: 1.4, eyeToJoin: 1.0 },
@@ -31,7 +32,8 @@ export const branchColour = (index) => BRANCH_COLOURS[index % BRANCH_COLOURS.len
 const joinPlace = STRAIGHT + (BEND * Math.PI) / 2;    // metres along a branch to the middle of the main line
 const pulses = (metres) => Math.round(metres / PULSE_LENGTH);
 
-// Measured on the machine, like at commissioning: encoder pulses from each photo eye to the point.
+// Encoder pulses from each photo eye to the point, worked out from the drawing of the machine.
+// The control starts with these and can measure them again with the eye at the point (calibration).
 export const DISTANCES = {
   B0: pulses(POINT_X - MAIN_EYE_X),
   ...Object.fromEntries(JOINS.map((join) => [join.eye, pulses(join.eyeToJoin + POINT_X - join.joinX)])),
@@ -65,6 +67,8 @@ export function createMergeWorld(seed = 1) {
     sensors.push({ id: join.eye, path, at: eyeAt });
     routes.push({ motor: join.id, path, end: joinPlace + MAIN.to - join.joinX, handOver: beltEnd });
   });
+  // the eye behind both joins sees the boxes of every route
+  sensors.push({ id: OUT_EYE, path: mainPath, at: POINT_X - MAIN.from, common: true });
 
   let state = seed * 7907 + 13;
   const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
@@ -88,7 +92,7 @@ export function createMergeWorld(seed = 1) {
     beltTravel: 0,    // micrometres of the joined line, for the encoder
     prevBeltTravel: 0,
     io: {
-      inputs: { Start: false, Stop: false, B0: false, B1: false, B2: false, Enc: false },
+      inputs: { Start: false, Stop: false, Calib: false, B0: false, B1: false, B2: false, B3: false, Enc: false },
       outputs: {
         M0_Run: false, M0_Speed: 0,
         M1_Run: false, M1_Speed: 0,
@@ -217,8 +221,16 @@ function stepFeeders(world, dt) {
 
 function readSensors(world) {
   for (const sensor of world.sensors) {
-    // each eye stands on one route and only that route's boxes can reach it
-    world.io.inputs[sensor.id] = world.boxes.some((box) => box.path === sensor.path && boxCutsBeam(sensor.path, box, sensor.at));
+    if (sensor.common) {
+      // every route ends on the straight main line, so along each one the eye is the same way before its end
+      world.io.inputs[sensor.id] = world.boxes.some((box) => {
+        const route = world.routes[box.route];
+        return boxCutsBeam(route.path, box, route.end - (MAIN.to - POINT_X));
+      });
+    } else {
+      // an infeed eye stands on one route and only that route's boxes can reach it
+      world.io.inputs[sensor.id] = world.boxes.some((box) => box.path === sensor.path && boxCutsBeam(sensor.path, box, sensor.at));
+    }
   }
 }
 

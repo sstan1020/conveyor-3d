@@ -169,11 +169,16 @@ export function createView(container, world, coveredTop = () => 0) {
     fit();
   }
 
+  // a short phone: the card covers so much that a part of the line would be behind it
+  const crowded = (height) => world.topStrip === undefined && camera.aspect < 1 && coveredTop() > height * 0.4;
+
   // places the middle of the picture in the part of the screen that is not covered
   function aim(width, height) {
     let down;
     if (world.topStrip !== undefined) {
       down = world.topStrip / 2;    // exactly between the covered top and the covered bottom
+    } else if (crowded(height)) {
+      down = coveredTop() * 0.38;    // a little high: the near end of the line looks longer
     } else {
       // the buttons cover the bottom strip: move the picture up by half of it. On a tall screen the
       // card covers the top, so the picture goes down again by a quarter of that. Its size stays.
@@ -187,7 +192,10 @@ export function createView(container, world, coveredTop = () => 0) {
   function fit(direction) {
     const height = container.clientHeight;
     const width = container.clientWidth;
-    const free = Math.max(0.2, (height - strip() - (world.topStrip ?? 0)) / height);
+    // on a crowded phone half the card is enough: seen from this angle the line is narrow at its far
+    // end, and shrinking by the whole card would make it too small to see
+    const cut = world.topStrip ?? (crowded(height) ? coveredTop() / 2 : 0);
+    const free = Math.max(0.2, (height - strip() - cut) / height);
     const distance = fitCamera(camera, important, controls.target, free, world.tallTurn,
       world.wideTurn, direction, (width - side()) / width);
     controls.maxDistance = distance * 2.5;
