@@ -3,10 +3,14 @@
 import { SCAN, createWorld, stepWorld } from 'app/sim';
 import { createLogic } from 'app/logic';
 import { createView } from 'app/view';
+import { stoppedScan } from 'app/wiring';
+import { createSclPanel } from 'app/panel';
 
 const world = createWorld();
-const programScan = createLogic();
 const buttonTime = { Start: 0, Stop: 0 };    // how long each push button input stays on
+let programScan = createLogic();             // the demo logic, or the user's SCL block
+let programName = '演示逻辑';
+let sclPanel = null;
 
 function plcScan() {
   const { inputs, outputs } = world.io;
@@ -14,8 +18,15 @@ function plcScan() {
     inputs[name] = buttonTime[name] > 0;
     buttonTime[name] = Math.max(0, buttonTime[name] - SCAN);
   }
-  programScan(inputs, outputs, SCAN);    // the program: only the variable table
-  stepWorld(world, SCAN);                // the machine: obeys the outputs, writes the sensors
+  try {
+    programScan(inputs, outputs, SCAN);    // the program: only the variable table
+  } catch (error) {
+    programScan = stoppedScan;             // like a PLC going to STOP
+    programName = '程序出错，线已停';
+    programScan(inputs, outputs, SCAN);
+    sclPanel?.programFailed(error);
+  }
+  stepWorld(world, SCAN);                  // the machine: obeys the outputs, writes the sensors
 }
 
 // run the first 45 s before showing anything, so a visitor does not meet an empty line
@@ -33,6 +44,7 @@ for (const [id, name] of [['start', 'Start'], ['stop', 'Stop']]) {
 
 const NAMES = {
   Start: '开始按钮', Stop: '停止按钮', B1: '进料段出口光电', B2: '出料段入口光电', B3: '取货位光电',
+  Enc1: '进料段编码器脉冲', Enc2: '弯道段编码器脉冲', Enc3: '出料段编码器脉冲',
   M1_Run: '进料段电机', M1_Speed: '进料段速度', M2_Run: '弯道段电机', M2_Speed: '弯道段速度',
   M3_Run: '出料段电机', M3_Speed: '出料段速度', Pick: '取走箱子', Lamp_Run: '运行灯',
 };
@@ -53,15 +65,33 @@ for (const [title, group] of [['输入（传感器、按钮 → 程序）', 'inp
   }
 }
 
-const toggle = document.getElementById('toggleTable');
-toggle.addEventListener('click', () => {
-  table.hidden = !table.hidden;
-  toggle.classList.toggle('open', !table.hidden);
+// ----- SCL panel -----
+
+const scl = document.getElementById('scl');
+sclPanel = createSclPanel({
+  panel: scl,
+  table: world.io,
+  makeDemoScan: createLogic,
+  useDemo: () => { programScan = createLogic(); programName = '演示逻辑'; },
+  useBlock: (scan, name) => { programScan = scan; programName = name; },
 });
+
+// one panel at a time
+const panels = [['toggleTable', table], ['toggleScl', scl]];
+for (const [id, own] of panels) {
+  document.getElementById(id).addEventListener('click', () => {
+    const open = own.hidden;
+    for (const [otherId, other] of panels) {
+      other.hidden = !(open && other === own);
+      document.getElementById(otherId).classList.toggle('open', !other.hidden);
+    }
+  });
+}
 
 // ----- screen -----
 
 const readout = document.getElementById('readout');
+const programLine = document.getElementById('programName');
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
@@ -70,6 +100,7 @@ function setText(element, text) {
 function showNumbers() {
   const state = world.io.outputs.Lamp_Run ? '● 运行中' : '■ 已停止';
   setText(readout, `${state} · 线上 ${world.boxes.length} 个 · 已取走 ${world.picker.taken} 个`);
+  setText(programLine, `程序：${programName}`);
   if (table.hidden) return;
   for (const { group, key, cell } of cells) {
     const value = world.io[group][key];

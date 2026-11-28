@@ -6,6 +6,7 @@ export const SCAN = 0.01;    // one step of time, like a PLC scan cycle
 const BOX_SIZE = 0.6;
 const PICK_TIME = 0.6;             // seconds the pick command must stay on until the box is lifted
 export const BEAM_REACH = 0.62;    // the light beam of a photo eye goes this far to each side
+export const PULSE_LENGTH = 0.05;  // one encoder pulse for every 5 cm the belt travels
 
 export function createWorld() {
   // The path reads like driving directions: each piece goes on from where the one before ended.
@@ -36,9 +37,10 @@ export function createWorld() {
     picker: { sensorId: 'B3', gripTime: 0, done: false, taken: 0 },    // lifts the box off at B3
     // supplies the line: a batch of boxes, then a rest
     feeder: { every: 2.4, perBatch: 8, pause: 20, timeLeft: 0, inBatch: 0 },
+    beltTravel: [0, 0, 0],    // micrometres each belt has run, for the encoders (whole numbers: no drift)
     // the variable table: all the program may see and all it may command
     io: {
-      inputs: { Start: false, Stop: false, B1: false, B2: false, B3: false },
+      inputs: { Start: false, Stop: false, B1: false, B2: false, B3: false, Enc1: false, Enc2: false, Enc3: false },
       outputs: {
         M1_Run: false, M1_Speed: 0,
         M2_Run: false, M2_Speed: 0,
@@ -154,6 +156,16 @@ export function stepWorld(world, dt = SCAN) {
   stepPicker(world, dt);
   stepFeeder(world, dt);
   readSensors(world);
+  stepEncoders(world, dt);
+}
+
+// each belt turns an encoder: the signal changes every half pulse of travel
+function stepEncoders(world, dt) {
+  const { inputs, outputs } = world.io;
+  world.conveyors.forEach(({ id }, i) => {
+    if (outputs[`${id}_Run`]) world.beltTravel[i] += Math.max(0, Math.round(outputs[`${id}_Speed`] * dt * 1e6));
+    inputs[`Enc${i + 1}`] = Math.floor(world.beltTravel[i] / (PULSE_LENGTH * 5e5)) % 2 === 1;
+  });
 }
 
 function moveBoxes(world, dt) {

@@ -8,7 +8,11 @@ import { fileURLToPath } from 'node:url';
 const PORT = 8321;
 const ADDRESS = `http://localhost:${PORT}`;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.scl': 'text/plain; charset=utf-8',
+};
 
 function openBrowser() {
   if (process.argv.includes('--open')) exec(`start "" ${ADDRESS}`);
