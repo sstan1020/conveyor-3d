@@ -1,9 +1,9 @@
 // Control for a line the user built (until an SCL block can be loaded on it):
-// every motor runs while the line is on, each at its own speed, and a pick station takes
-// the box a second after it arrives. It sees only the variable table.
+// every motor runs while the line is on, each at its own speed, a divert takes every second
+// box, and a pick station takes the box a second after it arrives. It sees only the variable table.
 const PICK_AFTER = 1000;    // milliseconds
 
-export function createBuildLogic(speeds, pickEye) {
+export function createBuildLogic(speeds, pickEye, switches = []) {
   const memory = { enabled: true, atPick: -1 };
 
   return function scan(inputs, outputs, dt) {
@@ -13,6 +13,8 @@ export function createBuildLogic(speeds, pickEye) {
       outputs[`M${i + 1}_Run`] = memory.enabled;
       outputs[`M${i + 1}_Speed`] = speed;
     });
+    // diverts: every second box turns off (the machine counts the boxes that have passed)
+    for (const name of switches) outputs[name] = inputs[`${name}_Count`] % 2 === 1;
     if (pickEye) {
       // counted like a TON: 0 in the first scan, -1 while off
       memory.atPick = memory.enabled && inputs[pickEye] ? (memory.atPick < 0 ? 0 : memory.atPick + Math.round(dt * 1000)) : -1;

@@ -94,6 +94,50 @@ function reaches(route, join, side, across, near) {
   return { s: route.joinAt, along: 0 };
 }
 
+// ----- diverts: a belt that leaves the line at any angle -----
+
+// a switch eye stands this far before the place where the ways part
+export const SWITCH_EYE_BEFORE = 0.35;
+
+// the first s metres of a way, as pieces
+function firstPieces(pieces, s) {
+  const out = [];
+  let left = s;
+  for (const piece of pieces) {
+    const length = pieceLength(piece);
+    if (left <= length + 1e-9) {
+      out.push(piece.turn ? { radius: piece.radius, turn: (piece.turn * left) / length } : { length: left });
+      return out;
+    }
+    out.push(piece);
+    left -= length;
+  }
+  return out;
+}
+
+// The way of a box that turns off: its own way up to the parting place, the bend, then straight on.
+// Up to the parting place it is exactly the old way, so a box can change over without a jump.
+function turnOffWay(way, partAt, spec) {
+  const bend = { radius: JOIN_RADIUS, turn: (spec.side === 'right' ? 1 : -1) * spec.angle };
+  return { start: way.start, pieces: [...firstPieces(way.pieces, partAt), bend, { length: spec.length }] };
+}
+
+// Where after the parting place a point `across` metres beside the middle of the new belt first is
+// `away` metres from the middle of the line, and how far along the line that is (from the parting).
+function leaves(way, partAt, parting, side, across, away) {
+  const toward = side === 'right' ? 1 : -1;
+  const total = pathLength(way);
+  for (let s = partAt; s <= total + 1e-9; s += 0.01) {
+    const pose = poseOnPath(way, s);
+    const x = pose.x - Math.sin(pose.angle) * across - parting.x;
+    const z = pose.z + Math.cos(pose.angle) * across - parting.z;
+    if (toward * (z * Math.cos(parting.angle) - x * Math.sin(parting.angle)) >= away) {
+      return { s, along: x * Math.cos(parting.angle) + z * Math.sin(parting.angle) };
+    }
+  }
+  return { s: total, along: 0 };
+}
+
 export function createWorld(layout = U_LINE) {
   // The path reads like driving directions: each piece goes on from where the one before ended.
   const pieces = layout.parts.map(pieceOf);
@@ -142,14 +186,43 @@ export function createWorld(layout = U_LINE) {
       feeder: { every: spec.every ?? 5, timeLeft: 0.7 * (k + 1), marking: marking(spec) },
     };
   });
+  // diverts: their motors, eyes and readers get the numbers after those of the branches
+  const diverts = (layout.diverts ?? []).map((spec, k) => {
+    const leaveS = parts[spec.part].from + spec.at;
+    const way = turnOffWay(path, leaveS, spec);
+    const parting = poseOnPath(path, leaveS);
+    const side = spec.side === 'right' ? 1 : -1;
+    const id = `M${parts.length + branches.length + k + 1}`;
+    const edges = [-BELT_HALF, BELT_HALF].map((across) => leaves(way, leaveS, parting, spec.side, across, BELT_HALF + 0.03).along);
+    openings.push({ side, from: leaveS + Math.min(...edges) - 0.03, to: leaveS + Math.max(...edges) + 0.03 });
+    const drawFrom = Math.min(...[-BELT_HALF, BELT_HALF].map((across) => leaves(way, leaveS, parting, spec.side, across, BELT_HALF).s));
+    const railFrom = Object.fromEntries([-1, 1].map((r) => [r, leaves(way, leaveS, parting, spec.side, r * (BELT_HALF + 0.03), BELT_HALF + 0.06).s]));
+    const total = pathLength(way);
+    conveyors.push({ id, path: way, from: drawFrom, to: total, lower: 0.002, railFrom, plateAtEnd: true });
+    const under = parts.find((part) => leaveS <= part.to) ?? parts.at(-1);
+    conveyors.push({ id: `${id}-bend`, motor: under.id, path: way, from: leaveS, to: drawFrom, lineOnly: true });
+    // eyes and readers on a divert are placed by their distance from the parting place
+    for (const eye of spec.eyes ?? []) sensors.push({ at: leaveS + eye.at, path: way, divert: k });
+    for (const reader of spec.readers ?? []) readers.push({ at: leaveS + reader.at, path: way, divert: k });
+    return {
+      id, name: `D${k + 1}`, leaveS, spec, way, side: spec.side,
+      under: under.id,                                              // the line belt that carries a box into the turn
+      length: total - leaveS,                                       // from the parting place to the end
+      handOver: leaves(way, leaveS, parting, spec.side, 0, BELT_HALF).s - leaveS,    // then its own motor carries
+      stopPlate: spec.end === 'stop',
+      ways: new Map(),                                              // for boxes that came from a branch
+    };
+  });
   for (const part of parts) part.openings = openings;
   sensors.forEach((sensor, i) => { sensor.id = `B${i + 1}`; });
   readers.forEach((reader, i) => { reader.id = `Rd${i + 1}`; });
 
   const supply = layout.supply ?? { every: 3, perBatch: Infinity, pause: 0 };
-  const motors = [...parts.map((part) => part.id), ...branches.map((branch) => branch.id)];
+  const motors = [...parts.map((part) => part.id), ...branches.map((branch) => branch.id), ...diverts.map((divert) => divert.id)];
   const inputs = { Start: false, Stop: false };
   for (const sensor of sensors) inputs[sensor.id] = false;
+  // each divert: a box at its switch, and how many boxes have passed the parting place
+  for (const { name } of diverts) Object.assign(inputs, { [`${name}_At`]: false, [`${name}_Count`]: 0 });
   for (const { id } of readers) {
     Object.assign(inputs, { [id]: false, [`${id}_Color`]: 0, [`${id}_Id`]: 0, [`${id}_Dest`]: 0, [`${id}_Text`]: '' });
   }
@@ -157,6 +230,7 @@ export function createWorld(layout = U_LINE) {
   const outputs = {};
   for (const id of motors) { outputs[`${id}_Run`] = false; outputs[`${id}_Speed`] = 0; }
   if (pickEye) outputs.Pick = false;
+  for (const { name } of diverts) outputs[name] = false;    // TRUE: the next box at the parting place turns off
   outputs.Lamp_Run = false;
 
   return {
@@ -165,6 +239,7 @@ export function createWorld(layout = U_LINE) {
     end,
     motors,
     branches,
+    diverts,
     conveyors,
     sensors,
     readers,
@@ -291,16 +366,23 @@ export function conveyorAt(world, s) {
 const wayOf = (world, box) => box.path ?? world.path;
 const offsetOf = (world, box) => (box.branch === undefined ? 0 : world.branches[box.branch].offset);
 const lineS = (world, box) => box.s + offsetOf(world, box);
-const onLine = (world, box) => box.branch === undefined || box.s >= world.branches[box.branch].joinAt;
+const onLine = (world, box) => box.divert === undefined
+  && (box.branch === undefined || box.s >= world.branches[box.branch].joinAt);
+// how far a box has got, to handle the front box first: on a divert, counted on from the parting
+const progress = (world, box) => (box.divert === undefined ? lineS(world, box)
+  : world.diverts[box.divert].leaveS + (box.s - box.leftAt));
+// boxes of different belts do not keep clear by themselves
+const manyBelts = (world) => world.branches.length > 0 || (world.diverts?.length ?? 0) > 0;
 
 export function stepWorld(world, dt = SCAN) {
   for (const box of world.boxes) box.prevS = box.s;    // the picture glides from prevS to s
   moveBoxes(world, dt);
-  if (world.branches.length) countHits(world);
+  if (manyBelts(world)) countHits(world);
   stepPicker(world, dt);
   stepFeeder(world, dt);
   for (const branch of world.branches) stepBranchFeeder(world, branch, dt);
   readSensors(world);
+  readSwitches(world);
   readBoxes(world);
   stepEncoders(world, dt);
 }
@@ -367,36 +449,108 @@ function moveBoxes(world, dt) {
   const { outputs } = world.io;
   const { end } = world;    // a fixed stop plate closes the line here
   // front box first, so each box sees the new place of the one ahead
-  const queue = [...world.boxes].sort((a, b) => lineS(world, b) - lineS(world, a));
+  const queue = [...world.boxes].sort((a, b) => progress(world, b) - progress(world, a));
 
   let aheadOnLine = null;          // the last box already handled that is on the line
   const aheadFrom = new Map();     // and for each branch, its own box ahead
+  const aheadOff = new Map();      // and for each divert, the box ahead on it
+  const handled = [];
   for (const box of queue) {
-    const branch = box.branch === undefined ? null : world.branches[box.branch];
+    const divert = box.divert === undefined ? null : world.diverts[box.divert];
+    const branch = divert || box.branch === undefined ? null : world.branches[box.branch];
     const inLine = onLine(world, box);
-    // the belt under the centre carries the box: its branch until it is over the line belt
-    const motor = branch && box.s < branch.handOver ? branch.id : conveyorAt(world, lineS(world, box)).id;
+    // the belt under the centre carries the box: a branch until the box is over the line belt, and
+    // the line belt until a box that turns off is over its divert belt
+    const motor = divert ? (box.s - box.leftAt < divert.handOver ? divert.under : divert.id)
+      : branch && box.s < branch.handOver ? branch.id : conveyorAt(world, lineS(world, box)).id;
     let furthest = box.s + (outputs[`${motor}_Run`] ? outputs[`${motor}_Speed`] * dt : 0);
-    if (world.stopPlate && inLine) furthest = Math.min(furthest, end - box.size / 2 - offsetOf(world, box));    // the belt slips under the box
+    // the belt slips under a box at a stop plate
+    if (world.stopPlate && inLine) furthest = Math.min(furthest, end - box.size / 2 - offsetOf(world, box));
+    if (divert?.stopPlate) furthest = Math.min(furthest, box.leftAt + divert.length - box.size / 2);
 
     // no further than touching the box ahead (worked out only when they are close)
-    const ahead = inLine ? aheadOnLine : aheadFrom.get(box.branch);
+    const ahead = divert ? aheadOff.get(box.divert) : inLine ? aheadOnLine : aheadFrom.get(box.branch);
     if (ahead && furthest > box.s) {
-      const aheadAt = lineS(world, ahead) - offsetOf(world, box);
+      const aheadAt = divert ? box.leftAt + (ahead.s - ahead.leftAt) : lineS(world, ahead) - offsetOf(world, box);
       // (in a tight bend the inner corners meet while the middles are still well apart along the way)
       if (furthest > aheadAt - (ahead.size + box.size) / 2 - box.size) {
         furthest = Math.min(furthest, touchingPlace(wayOf(world, box), box, ahead, wayOf(world, ahead), aheadAt));
       }
     }
+    if (world.diverts?.length && furthest > box.s) furthest = stopAtTurning(world, box, furthest, handled);
 
+    const before = box.s;
     box.s = Math.max(box.s, furthest);    // never backwards
-    if (inLine) aheadOnLine = box;
-    if (branch) aheadFrom.set(box.branch, box);
+    if (world.diverts?.length && !divert) partWays(world, box, before);
+    handled.push(box);
+    if (box.divert !== undefined) aheadOff.set(box.divert, box);
+    else {
+      if (inLine) aheadOnLine = box;
+      if (branch) aheadFrom.set(box.branch, box);
+    }
   }
-  if (!world.stopPlate) {    // an open end: a box leaves when its middle passes the end
-    const before = world.boxes.length;
-    world.boxes = world.boxes.filter((box) => lineS(world, box) < end);
-    world.delivered += before - world.boxes.length;
+  // an open end: a box leaves when its middle passes the end
+  const before = world.boxes.length;
+  world.boxes = world.boxes.filter((box) => {
+    if (box.divert === undefined) return world.stopPlate || lineS(world, box) < end;
+    const divert = world.diverts[box.divert];
+    return divert.stopPlate || box.s - box.leftAt < divert.length;
+  });
+  world.delivered += before - world.boxes.length;
+}
+
+// Where ways part, a box that turns off and a box that goes straight on can be in each other's way
+// for a while: the one behind stops where they would touch, judged from their real shapes.
+function stopAtTurning(world, box, furthest, handled) {
+  let allowed = furthest;
+  let here = null;
+  for (const other of handled) {
+    // only a box that turned off and one that did not, or two of different diverts; the one going
+    // straight must be on the line (a box still on a branch is on another belt: they can hit)
+    if (box.divert === other.divert) continue;
+    if ((box.divert === undefined && !onLine(world, box)) || (other.divert === undefined && !onLine(world, other))) continue;
+    here ??= boxPose(wayOf(world, box), box.s, box.size);
+    const them = boxPose(wayOf(world, other), other.s, other.size);
+    if (Math.hypot(them.x - here.x, them.z - here.z) > box.size + other.size + 0.2) continue;
+    const cuts = (s) => footprintsOverlap(boxPose(wayOf(world, box), s, box.size), box.size, them, other.size);
+    if (!cuts(allowed) || cuts(box.s)) continue;
+    let free = box.s;
+    let tooFar = allowed;
+    for (let i = 0; i < 20; i++) {
+      const middle = (free + tooFar) / 2;
+      if (cuts(middle)) tooFar = middle;
+      else free = middle;
+    }
+    allowed = free;
+  }
+  return allowed;
+}
+
+// When the front of a box reaches a parting place, the switch decides: with its output on, the box
+// takes the way of the divert. Either way the box is counted.
+function partWays(world, box, before) {
+  for (let k = 0; k < world.diverts.length; k++) {
+    const divert = world.diverts[k];
+    // a box from a branch that joins behind the parting place never gets there
+    if (box.branch !== undefined && world.branches[box.branch].joinS >= divert.leaveS) continue;
+    const at = divert.leaveS - offsetOf(world, box);
+    if (!(before + box.size / 2 < at && box.s + box.size / 2 >= at)) continue;
+    world.io.inputs[`${divert.name}_Count`]++;
+    if (!world.io.outputs[divert.name]) continue;
+    const from = box.branch ?? 'line';
+    if (from !== 'line' && !divert.ways.has(from)) divert.ways.set(from, turnOffWay(world.branches[from].path, at, divert.spec));
+    box.path = from === 'line' ? divert.way : divert.ways.get(from);
+    box.divert = k;
+    box.leftAt = at;
+    return;
+  }
+}
+
+// a box in the beam of the eye just before a parting place
+function readSwitches(world) {
+  for (const divert of world.diverts ?? []) {
+    world.io.inputs[`${divert.name}_At`] = world.boxes.some((box) =>
+      boxCutsBeam(world.path, box, divert.leaveS - SWITCH_EYE_BEFORE, wayOf(world, box)));
   }
 }
 
@@ -454,7 +608,7 @@ function stepPicker(world, dt) {
 // With branches, a box of another belt can be where a new box would appear, so the supply waits
 // for it too: judged from the real shapes.
 function spaceTaken(world, way, box) {
-  if (!world.branches.length) return false;
+  if (!manyBelts(world)) return false;
   const pose = boxPose(way, box.s, box.size);
   return world.boxes.some((other) => footprintsOverlap(pose, box.size,
     boxPose(wayOf(world, other), other.s, other.size), other.size));

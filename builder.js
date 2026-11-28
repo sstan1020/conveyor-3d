@@ -1,13 +1,16 @@
 // "自己搭": the list of parts the user builds, its settings panel, undo, and keeping it in this
 // browser. No 3D and no machine here; the page shows each new list through `onChange`.
-// The line is a chain of parts. A branch comes into one of its straight parts at any angle.
+// The line is a chain of parts. At any angle, a branch comes into one of its straight parts, or a
+// divert leaves it.
 import { U_LINE, pieceOf, poseOnPath, pathLength, shortestBranch, boxCutsBeam, JOIN_RADIUS } from 'app/sim';
 
 const KEY = 'sim3d-layout';
-const STARTER = { parts: [{ type: 'straight', length: 3, speed: 0.5 }], eyes: [], branches: [], end: 'stop', supply: { every: 3, perBatch: Infinity, pause: 0 } };
+const STARTER = { parts: [{ type: 'straight', length: 3, speed: 0.5 }], eyes: [], branches: [], diverts: [], end: 'stop', supply: { every: 3, perBatch: Infinity, pause: 0 } };
 const MOST_PARTS = 30;
 const MOST_EYES = 12;             // on the line and on the branches together
 const MOST_BRANCHES = 6;
+const MOST_DIVERTS = 4;
+const FIRST_PARTING = 1;          // metres: a divert on the first part parts after the supply and its switch eye
 const MOST_READERS = 6;           // box readers, on the line and on the branches together
 const COLOUR_CHOICES = [['plain', '原色'], ['red', '红'], ['blue', '蓝'], ['green', '绿'], ['yellow', '黄'],
   ['cycle', '轮流：红蓝绿黄'], ['random', '随机']];
@@ -36,8 +39,17 @@ export function markingOf(raw) {
     text: split(raw?.text, /[,，、;；]/).map((one) => String(one).trim().slice(0, 8)).filter(Boolean).slice(0, 8),
   };
 }
-export const readerCount = (layout) => layout.readers.length + layout.branches.reduce((sum, b) => sum + b.readers.length, 0);
-export const eyeCount = (layout) => layout.eyes.length + layout.branches.reduce((sum, b) => sum + b.eyes.length, 0);
+export const readerCount = (layout) => layout.readers.length + bothSides(layout).reduce((sum, b) => sum + b.readers.length, 0);
+// where the eye of a new divert goes, in metres from the parting place: far enough on that its
+// beam does not reach the line
+export function divertEyePlace(length, angle) {
+  const a = (angle * Math.PI) / 180;
+  const bend = JOIN_RADIUS * a;
+  const clear = bend + Math.max(0, (1.0 - JOIN_RADIUS * (1 - Math.cos(a))) / Math.sin(a));
+  return Math.floor(Math.min(bend + length, Math.ceil(clear * 100) / 100) * 100) / 100;
+}
+const bothSides = (layout) => [...layout.branches, ...layout.diverts];
+export const eyeCount = (layout) => layout.eyes.length + bothSides(layout).reduce((sum, b) => sum + b.eyes.length, 0);
 
 // Turns anything (a typed value, something kept from before) into a list that can be built.
 // What had to be changed shows at once in the fields.
@@ -87,9 +99,36 @@ export function tidy(raw) {
         ...markingOf(branch),
       };
     });
+  let eyeRoom = MOST_EYES - eyes.length - branches.reduce((sum, b) => sum + b.eyes.length, 0);
+  const diverts = (Array.isArray(raw?.diverts) ? raw.diverts : [])
+    .filter((divert) => onPart(divert?.part) && parts[divert.part].type === 'straight')
+    .slice(0, MOST_DIVERTS)
+    .map((divert) => {
+      const angle = number(divert.angle, 45, 15, 90);
+      const length = number(divert.length, 3, shortestBranch(angle), 20);
+      const farthest = floorTo(length + JOIN_RADIUS * ((angle * Math.PI) / 180));    // from the parting place
+      const places = (list, most) => (Array.isArray(list) ? list : []).slice(0, most)
+        .map((one) => ({ at: number(one.at, divertEyePlace(length, angle), 0, farthest) }));
+      const own = places(divert.eyes, Math.max(0, eyeRoom));
+      eyeRoom -= own.length;
+      const ownReaders = places(divert.readers, Math.max(0, readerRoom));
+      readerRoom -= ownReaders.length;
+      const earliest = divert.part === 0 ? FIRST_PARTING : 0.5;
+      return {
+        part: divert.part,
+        at: number(divert.at, floorTo(parts[divert.part].length / 2), earliest, Math.max(earliest, floorTo(parts[divert.part].length))),
+        angle,
+        side: divert.side === 'right' ? 'right' : 'left',    // the side it leaves to, seen along the line
+        length,
+        speed: number(divert.speed, 0.5, 0.05, 2),
+        end: divert.end === 'stop' ? 'stop' : 'exit',
+        eyes: own,
+        readers: ownReaders,
+      };
+    });
   const end = ['exit', 'stop', 'pick'].includes(raw?.end) ? raw.end : 'stop';
   const every = number(raw?.supply?.every, 3, 1, 60);
-  return { parts, eyes, readers, branches, end, supply: { every, perBatch: Infinity, pause: 0, ...markingOf(raw?.supply) } };
+  return { parts, eyes, readers, branches, diverts, end, supply: { every, perBatch: Infinity, pause: 0, ...markingOf(raw?.supply) } };
 }
 
 // the starting list made from the U line sample
@@ -112,32 +151,37 @@ export function overlaps(layout) {
   return false;
 }
 
-// Does a branch lie over the line or over another branch, away from its own join? From the machine.
+// Does a branch or a divert lie over the line, or over another one, away from where it joins or
+// parts? Judged from the machine.
 export function branchOverlaps(world) {
   const near = (a, b, apart) => Math.hypot(a.x - b.x, a.z - b.z) < apart;
   const line = [];
-  for (let s = 0; s <= world.end; s += 0.2) line.push(poseOnPath(world.path, s));
-  const ways = world.branches.map((branch) => {
-    const join = poseOnPath(world.path, branch.joinS);
-    const own = [];      // up to where its middle reaches the side of the line belt
-    const apart = [];    // the part that is clear of the straight it joins
-    for (let s = 0; s <= branch.handOver; s += 0.2) {
-      const pose = poseOnPath(branch.path, s);
-      own.push(pose);
-      const beside = Math.abs((pose.z - join.z) * Math.cos(join.angle) - (pose.x - join.x) * Math.sin(join.angle));
-      if (beside >= 1.06) apart.push(pose);
-    }
-    return { own, apart };
-  });
-  return ways.some((way, k) => way.apart.some((a) => line.some((b) => near(a, b, 1.04)))
-    || ways.slice(k + 1).some((other) => way.own.some((a) => other.own.some((b) => near(a, b, 0.98)))));
+  for (let s = 0; s <= world.end; s += 0.1) line.push(poseOnPath(world.path, s));
+  // each side belt where its middle is off the line belt, with the place on the line it goes with
+  const side = (way, from, to, onLine) => {
+    const at = poseOnPath(world.path, onLine);
+    const own = [];
+    for (let s = from; s <= to + 1e-9; s += 0.1) own.push(poseOnPath(way, s));
+    return { at, own };
+  };
+  const sides = [
+    ...world.branches.map((branch) => side(branch.path, 0, branch.handOver, branch.joinS)),
+    ...(world.diverts ?? []).map((d) => side(d.way, d.leaveS + d.handOver, d.leaveS + d.length, d.leaveS)),
+  ];
+  // how far a place is beside the straight line through the join or the parting
+  const beside = (from, place) => Math.abs((place.z - from.z) * Math.cos(from.angle) - (place.x - from.x) * Math.sin(from.angle));
+  const crossesLine = ({ at, own }) => own.some((a) => line.some((b) => near(a, b, 1.02)
+    // the straight it joins or parts from is near by nature: any other piece of the line is not
+    && (beside(at, b) > 0.02 || Math.abs(Math.sin((b.angle - at.angle) / 2)) > 0.01)));
+  return sides.some((one, k) => crossesLine(one)
+    || sides.slice(k + 1).some((other) => one.own.some((a) => other.own.some((b) => near(a, b, 0.98)))));
 }
 
-// The photo eyes of branches whose beam a box on the line can cut: the numbers of those eyes.
+// The photo eyes and readers of branches and diverts whose beam a box on the line can cut: their names.
 // Judged by the machine's own beam check, with a box at every place of the line.
 export function eyesSeeingLine(world) {
   return [...world.sensors, ...(world.readers ?? [])].filter((sensor) => {
-    if (sensor.branch === undefined) return false;
+    if (sensor.branch === undefined && sensor.divert === undefined) return false;
     for (let s = 0.3; s <= world.end; s += 0.05) {
       if (boxCutsBeam(sensor.path, { s, size: 0.6 }, sensor.at, world.path)) return true;
     }
@@ -214,7 +258,8 @@ function button(text, onClick) {
 // marked and returns the machine built from the list (used for the numbers of the photo eyes).
 export function createBuilder({ panel, onChange }) {
   let layout = load();
-  let selected = { part: layout.parts.length - 1, branch: null };    // a branch is chosen when branch is a number
+  // a branch or a divert is chosen when its number is set, otherwise the part
+  let selected = { part: layout.parts.length - 1, branch: null, divert: null };
   const earlier = [];    // for undo
   let folded = window.innerHeight < 640;    // a low screen starts with the settings folded away
 
@@ -232,9 +277,17 @@ export function createBuilder({ panel, onChange }) {
 
   // keeps the choice on something that exists
   function chosen(wanted) {
-    const branch = wanted.branch !== null && wanted.branch < layout.branches.length ? Math.max(0, wanted.branch) : null;
-    return { part: Math.min(Math.max(0, wanted.part), layout.parts.length - 1), branch };
+    const kept = (index, list) => (Number.isInteger(index) && index < list.length ? Math.max(0, index) : null);
+    return {
+      part: Math.min(Math.max(0, wanted.part), layout.parts.length - 1),
+      branch: kept(wanted.branch, layout.branches),
+      divert: kept(wanted.divert, layout.diverts),
+    };
   }
+  const onlyPart = (part) => ({ part, branch: null, divert: null });
+  // the branch or divert that is chosen, in a copy of the list
+  const sideOf = (list) => (selected.branch !== null ? list.branches[selected.branch]
+    : selected.divert !== null ? list.diverts[selected.divert] : null);
 
   function change(next, nextSelected = selected) {
     earlier.push(JSON.stringify(layout));
@@ -250,6 +303,7 @@ export function createBuilder({ panel, onChange }) {
     eyes: layout.eyes.map((e) => ({ ...e })),
     readers: layout.readers.map((e) => ({ ...e })),
     branches: layout.branches.map((b) => ({ ...b, eyes: b.eyes.map((e) => ({ ...e })), readers: b.readers.map((e) => ({ ...e })) })),
+    diverts: layout.diverts.map((d) => ({ ...d, eyes: d.eyes.map((e) => ({ ...e })), readers: d.readers.map((e) => ({ ...e })) })),
     end: layout.end,
     supply: { ...layout.supply },
   });
@@ -258,7 +312,7 @@ export function createBuilder({ panel, onChange }) {
     if (layout.parts.length >= MOST_PARTS) return false;
     const next = copy();
     next.parts.push(part);
-    change(next, { part: next.parts.length - 1, branch: null });
+    change(next, onlyPart(next.parts.length - 1));
     return true;
   }
 
@@ -266,11 +320,11 @@ export function createBuilder({ panel, onChange }) {
   function addEye() {
     if (eyeCount(layout) >= MOST_EYES) return false;
     const next = copy();
-    if (selected.branch === null) {
+    const side = sideOf(next);
+    if (!side) {
       next.eyes.push({ part: selected.part, at: Math.round((partLength(layout.parts[selected.part]) / 2) * 100) / 100 });
     } else {
-      const branch = next.branches[selected.branch];
-      branch.eyes.push({ at: Math.round((branch.length / 2) * 100) / 100 });
+      side.eyes.push({ at: selected.divert !== null ? divertEyePlace(side.length, side.angle) : Math.round((side.length / 2) * 100) / 100 });
     }
     change(next);
     return true;
@@ -280,11 +334,12 @@ export function createBuilder({ panel, onChange }) {
   function addReader() {
     if (readerCount(layout) >= MOST_READERS) return false;
     const next = copy();
-    if (selected.branch === null) {
+    const side = sideOf(next);
+    if (!side) {
       next.readers.push({ part: selected.part, at: Math.round((partLength(layout.parts[selected.part]) / 2) * 100) / 100 });
     } else {
-      const branch = next.branches[selected.branch];
-      branch.readers.push({ at: eyePlace(branch.length, branch.angle) });
+      const place = selected.divert !== null ? divertEyePlace : eyePlace;
+      side.readers.push({ at: place(side.length, side.angle) });
     }
     change(next);
     return true;
@@ -305,7 +360,26 @@ export function createBuilder({ panel, onChange }) {
       eyes: eyeCount(layout) < MOST_EYES ? [{ at: eyePlace(length, 45) }] : [],
       readers: [],
     });
-    change(next, { part: selected.part, branch: next.branches.length - 1 });
+    change(next, { part: selected.part, branch: next.branches.length - 1, divert: null });
+    return true;
+  }
+
+  function addDivert() {
+    if (layout.diverts.length >= MOST_DIVERTS) return false;
+    const next = copy();
+    const length = Math.max(3, shortestBranch(45) + 1.5);
+    next.diverts.push({
+      part: selected.part,
+      at: Math.round((partLength(layout.parts[selected.part]) / 2) * 100) / 100,
+      angle: 45,
+      side: next.diverts.at(-1)?.side === 'left' ? 'right' : 'left',    // the other side than the last one
+      length,
+      speed: 0.5,
+      end: 'exit',
+      eyes: [],
+      readers: [],
+    });
+    change(next, { part: selected.part, branch: null, divert: next.diverts.length - 1 });
     return true;
   }
 
@@ -318,13 +392,20 @@ export function createBuilder({ panel, onChange }) {
     next.eyes = next.eyes.filter((eye) => eye.part !== gone).map(moved);
     next.readers = next.readers.filter((reader) => reader.part !== gone).map(moved);
     next.branches = next.branches.filter((branch) => branch.part !== gone).map(moved);
-    change(next, { part: gone - 1, branch: null });
+    next.diverts = next.diverts.filter((divert) => divert.part !== gone).map(moved);
+    change(next, onlyPart(gone - 1));
   }
 
   function removeBranch() {
     const next = copy();
     const [gone] = next.branches.splice(selected.branch, 1);
-    change(next, { part: gone.part, branch: null });
+    change(next, onlyPart(gone.part));
+  }
+
+  function removeDivert() {
+    const next = copy();
+    const [gone] = next.diverts.splice(selected.divert, 1);
+    change(next, onlyPart(gone.part));
   }
 
   function undo() {
@@ -337,11 +418,12 @@ export function createBuilder({ panel, onChange }) {
   }
 
   const motorOfBranch = (k) => `M${layout.parts.length + k + 1}`;
+  const motorOfDivert = (k) => `M${layout.parts.length + layout.branches.length + k + 1}`;
 
   // one line per photo eye, with the number it has in the variable table
-  function eyeRow(name, from, at, onValue, onRemove) {
+  function eyeRow(name, from, at, onValue, onRemove) {    // from: what the distance is counted from
     const field = numberField(at, 0.1, onValue);
-    const line = row(`${name} 离${from}起点（米）`, field);
+    const line = row(`${name} 离${from}（米）`, field);
     line.append(button('删', onRemove));
     return line;
   }
@@ -365,14 +447,14 @@ export function createBuilder({ panel, onChange }) {
     layout.eyes.map((eye, i) => ({ eye, i })).filter(({ eye }) => eye.part === index).forEach(({ eye, i }) => {
       const at = world.parts[eye.part].from + eye.at;
       const name = world.sensors.find((sensor) => !sensor.path && Math.abs(sensor.at - at) < 1e-9)?.id ?? '光电';
-      out.push(eyeRow(name, '这段', eye.at,
+      out.push(eyeRow(name, '这段起点', eye.at,
         (value) => { const next = copy(); next.eyes[i].at = value; change(next); },
         () => { const next = copy(); next.eyes.splice(i, 1); change(next); }));
     });
     layout.readers.map((reader, i) => ({ reader, i })).filter(({ reader }) => reader.part === index).forEach(({ reader, i }) => {
       const at = world.parts[reader.part].from + reader.at;
       const name = world.readers.find((one) => !one.path && Math.abs(one.at - at) < 1e-9)?.id ?? '读箱器';
-      out.push(eyeRow(name, '这段', reader.at,
+      out.push(eyeRow(name, '这段起点', reader.at,
         (value) => { const next = copy(); next.readers[i].at = value; change(next); },
         () => { const next = copy(); next.readers.splice(i, 1); change(next); }));
     });
@@ -383,7 +465,9 @@ export function createBuilder({ panel, onChange }) {
     if (part.type === 'straight') {
       const join = button('＋汇入支线', () => addBranch());
       join.disabled = layout.branches.length >= MOST_BRANCHES;
-      actions.append(join);
+      const away = button('＋分流支线', () => addDivert());
+      away.disabled = layout.diverts.length >= MOST_DIVERTS;
+      actions.append(join, away);
     }
     const remove = button('删除这一段', removePart);
     remove.disabled = layout.parts.length < 2;
@@ -409,13 +493,13 @@ export function createBuilder({ panel, onChange }) {
     // photo eyes of a branch are numbered after those of the line, in the order they are listed
     const names = world.sensors.filter((sensor) => sensor.branch === k).map((sensor) => sensor.id);
     branch.eyes.forEach((eye, i) => {
-      out.push(eyeRow(names[i] ?? '光电', '支线', eye.at,
+      out.push(eyeRow(names[i] ?? '光电', '支线起点', eye.at,
         (value) => { const next = copy(); next.branches[k].eyes[i].at = value; change(next); },
         () => { const next = copy(); next.branches[k].eyes.splice(i, 1); change(next); }));
     });
     const readerNames = world.readers.filter((reader) => reader.branch === k).map((reader) => reader.id);
     branch.readers.forEach((reader, i) => {
-      out.push(eyeRow(readerNames[i] ?? '读箱器', '支线', reader.at,
+      out.push(eyeRow(readerNames[i] ?? '读箱器', '支线起点', reader.at,
         (value) => { const next = copy(); next.branches[k].readers[i].at = value; change(next); },
         () => { const next = copy(); next.branches[k].readers.splice(i, 1); change(next); }));
     });
@@ -427,18 +511,54 @@ export function createBuilder({ panel, onChange }) {
     return out;
   }
 
+  function divertSettings(world) {
+    const k = selected.divert;
+    const divert = layout.diverts[k];
+    const set = (field) => (value) => { const next = copy(); next.diverts[k][field] = value; change(next); };
+    const name = `D${k + 1}`;
+    const out = [
+      element('h2', `选中：分流 ${k + 1}（电机 ${motorOfDivert(k)}，开关 ${name}），从第 ${divert.part + 1} 段分出`),
+      row('分流角度（15 到 90 度）', numberField(divert.angle, 5, set('angle'))),
+      row('往哪边分（顺着主线看）', choice([['left', '左边'], ['right', '右边']], divert.side, set('side'))),
+      row('分流点离这段起点（米）', numberField(divert.at, 0.1, set('at'))),
+      row(`分流长度（米，最短 ${shortestBranch(divert.angle)}）`, numberField(divert.length, 0.1, set('length'))),
+      row('速度（米/秒）', numberField(divert.speed, 0.05, set('speed'))),
+      row('分流末端', choice([['exit', '出口（箱子离开）'], ['stop', '挡板（箱子排队）']], divert.end, set('end'))),
+    ];
+    const eyes = world.sensors.filter((sensor) => sensor.divert === k).map((sensor) => sensor.id);
+    divert.eyes.forEach((eye, i) => {
+      out.push(eyeRow(eyes[i] ?? '光电', '分流点', eye.at,
+        (value) => { const next = copy(); next.diverts[k].eyes[i].at = value; change(next); },
+        () => { const next = copy(); next.diverts[k].eyes.splice(i, 1); change(next); }));
+    });
+    const readerNames = world.readers.filter((reader) => reader.divert === k).map((reader) => reader.id);
+    divert.readers.forEach((reader, i) => {
+      out.push(eyeRow(readerNames[i] ?? '读箱器', '分流点', reader.at,
+        (value) => { const next = copy(); next.diverts[k].readers[i].at = value; change(next); },
+        () => { const next = copy(); next.diverts[k].readers.splice(i, 1); change(next); }));
+    });
+    out.push(element('div', `箱子车头到分流点时，${name} 开着就分走。${name}_At 是分流点前的开关光电，${name}_Count 是已经过的箱子数。演示逻辑轮流分；载入 SCL 后由 SCL 决定。`, 'note'));
+    const actions = element('div', undefined, 'templates');
+    const reading = button('＋读箱器', () => addReader());
+    reading.disabled = readerCount(layout) >= MOST_READERS;
+    actions.append(reading, button('删除这条分流', removeDivert));
+    out.push(actions);
+    return out;
+  }
+
   function draw(world) {
     const scroll = panel.scrollTop;
     panel.textContent = '';
     const head = element('div', undefined, 'builderHead');
     const total = layout.parts.reduce((sum, part) => sum + partLength(part), 0);
-    const branchNote = layout.branches.length ? ` · 支线 ${layout.branches.length}` : '';
+    const branchNote = (layout.branches.length ? ` · 支线 ${layout.branches.length}` : '')
+      + (layout.diverts.length ? ` · 分流 ${layout.diverts.length}` : '');
     head.append(element('b', `${layout.parts.length} 段 · ${total.toFixed(1)} 米${branchNote}`),
       button(folded ? '展开设置' : '收起', () => { folded = !folded; show(); }));    // the picture makes room again
     panel.append(head);
     panel.classList.toggle('folded', folded);
     if (overlaps(layout)) panel.append(element('div', '注意：有两段输送机叠在一起了。', 'warn'));
-    if (branchOverlaps(world)) panel.append(element('div', '注意：有支线和别的输送机叠在一起了。', 'warn'));
+    if (branchOverlaps(world)) panel.append(element('div', '注意：有支线或分流和别的输送机叠在一起了。', 'warn'));
     const wide = eyesSeeingLine(world);
     if (wide.length) panel.append(element('div', `注意：${wide.join('、')} 的光束照到主线上，主线的箱子也会挡住它。把它往支线起点挪。`, 'warn'));
     if (folded) return;
@@ -450,12 +570,16 @@ export function createBuilder({ panel, onChange }) {
       chips.append(out);
     };
     layout.parts.forEach((part, i) => {
-      chip(`${i + 1} ${partName(part)}`, selected.branch === null && i === selected.part, () => { selected = { part: i, branch: null }; });
+      chip(`${i + 1} ${partName(part)}`, !sideOf(layout) && i === selected.part, () => { selected = onlyPart(i); });
     });
     layout.branches.forEach((branch, k) => {
-      chip(`支线 ${k + 1}`, k === selected.branch, () => { selected = { part: branch.part, branch: k }; });
+      chip(`支线 ${k + 1}`, k === selected.branch, () => { selected = { part: branch.part, branch: k, divert: null }; });
     });
-    panel.append(chips, ...(selected.branch === null ? partSettings(world) : branchSettings(world)));
+    layout.diverts.forEach((divert, k) => {
+      chip(`分流 ${k + 1}`, k === selected.divert, () => { selected = { part: divert.part, branch: null, divert: k }; });
+    });
+    panel.append(chips, ...(selected.branch !== null ? branchSettings(world)
+      : selected.divert !== null ? divertSettings(world) : partSettings(world)));
 
     panel.append(element('h2', '整条线'));
     panel.append(
@@ -466,16 +590,18 @@ export function createBuilder({ panel, onChange }) {
     );
     const templates = element('div', undefined, 'templates');
     templates.append(
-      button('换成 U 形线', () => change(fromULine(), { part: 2, branch: null })),
-      button('清空重搭', () => change(STARTER, { part: 0, branch: null })),
+      button('换成 U 形线', () => change(fromULine(), onlyPart(2))),
+      button('清空重搭', () => change(STARTER, onlyPart(0))),
     );
-    panel.append(templates, element('div', '选中一段直线，可以加汇入支线。现在支线不会让路，撞到的箱子变红。分流还在做。搭好的线保存在这个浏览器里，改错了点“撤销”。', 'note'));
+    panel.append(templates, element('div', '选中一段直线，可以加汇入支线或分流支线。支线不会让路，撞到的箱子加黑框。搭好的线保存在这个浏览器里，改错了点“撤销”。', 'note'));
     panel.scrollTop = scroll;
   }
 
   function show() {
-    const world = onChange(layout, selected.branch === null ? selected.part : layout.parts.length + selected.branch);
-    draw(world);
+    // the number of the chosen motor: parts first, then branches, then diverts
+    const motor = selected.branch !== null ? layout.parts.length + selected.branch
+      : selected.divert !== null ? layout.parts.length + layout.branches.length + selected.divert : selected.part;
+    draw(onChange(layout, motor));
   }
 
   return {

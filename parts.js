@@ -47,6 +47,17 @@ function joinScene() {
   return Object.assign(world, { bottomStrip: 0, stopPlate: false });
 }
 
+// a divert sending a box off, built by the machine itself
+function divertScene() {
+  const world = createWorld({ start: { x: -1.8, z: 0, angle: 0 }, parts: [{ type: 'straight', length: 3.6 }], eyes: [], end: 'exit',
+    diverts: [{ part: 0, at: 1.5, angle: 45, side: 'right', length: 1.9 }] });
+  const way = world.diverts[0].way;
+  world.boxes = [{ id: 1, s: 2.2, prevS: 2.2, size: BOX, path: way, divert: 0, leftAt: 1.5 }, { id: 2, s: 0.5, prevS: 0.5, size: BOX }];
+  world.io.outputs.D1 = true;
+  for (const id of world.motors) world.io.outputs[`${id}_Run`] = true;
+  return Object.assign(world, { bottomStrip: 0, stopPlate: false, wideTurn: -40 });
+}
+
 // a box reader reading a marked box, built by the machine itself
 function readerScene() {
   const world = createWorld({ start: { x: -1.6, z: 0, angle: 0 }, parts: [{ type: 'straight', length: 3.2 }], eyes: [], readers: [{ part: 0, at: 1.9 }], end: 'exit' });
@@ -69,6 +80,9 @@ const PARTS = [
     text: '箱子沿中间的黄线转弯。U 形线里是半径 1.6 米、转 180 度；“自己搭”里半径、角度、左右都能改。', scene: curveScene },
   { group: '看得见的设备', name: '汇入支线', used: [M, B], vars: '支线有自己的电机、光电和编码器',
     text: '支线从左边或右边并进主线。“自己搭”里角度 15 到 90 度、长度、汇入位置都能改。控制不对时箱子会相撞，机器按真实外形计数。', scene: joinScene },
+  { group: '看得见的设备', name: '分流支线', used: [B], vars: 'D1 开关 · D1_At 开关光电 · D1_Count 已过箱数',
+    text: '从主线任意直线段分出去，角度 15 到 90 度，左右都可以。箱子车头到分流点时 D1 开着就分走。演示逻辑轮流分，载入 SCL 后由 SCL 决定。',
+    scene: divertScene },
   { group: '看得见的设备', name: '光电开关', used: [U, M, B], vars: 'B1：挡住时为开',
     text: '没挡住时光束是红色（如图），被箱子挡住时变绿色。',
     scene: () => line(2.6, { sensors: [{ id: 'B1', at: 1.65 }], boxes: [{ s: 0.6 }] }) },

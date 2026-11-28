@@ -57,21 +57,24 @@ const SAMPLES = {
   // the line the user builds (builder.js); its machine is made from the list of parts
   build: {
     step: stepWorld,
-    programName: '演示逻辑：全部电机开',
+    programName: '演示逻辑：电机全开，分流轮流分',
     about: '',
     scl: true,
     example: false,
     counts: (w) => `线上 ${w.boxes.length} 个 · 出线 ${w.delivered + w.picker.taken} 个`
-      + (w.branches.length ? ` · 撞车 ${w.collisions} 次` : ''),
-    // motor n is a part of the line, or after the last part a branch
+      + (w.branches.length || w.diverts.length ? ` · 撞车 ${w.collisions} 次` : ''),
+    // motor n is a part of the line, after the last part a branch, after the last branch a divert
     nameOf: (key, w) => {
       const [, reader, what] = /^Rd(\d+)(?:_(Color|Id|Dest|Text))?$/.exec(key) ?? [];
       if (reader) {
         return `读箱器 ${reader} ${{ Color: '读到的颜色（1红 2蓝 3绿 4黄 0原色）', Id: '读到的编号', Dest: '读到的目的地号', Text: '读到的文字' }[what] ?? '前面有箱子'}`;
       }
+      const [, divert, signal] = /^D(\d+)(?:_(At|Count))?$/.exec(key) ?? [];
+      if (divert) return `分流 ${divert} ${{ At: '开关光电：分流点前有箱子', Count: '分流点已经过的箱子数' }[signal] ?? '开关（开 = 分走）'}`;
       const [, kind, n, field] = /^(B|Enc|M)(\d+)(?:_(Run|Speed))?$/.exec(key) ?? [];
       if (kind === 'B') return `光电 ${n}`;
-      const where = n > w.parts.length ? `支线 ${n - w.parts.length} ` : `第 ${n} 段`;
+      const sideBelts = n - w.parts.length;
+      const where = sideBelts > w.branches.length ? `分流 ${sideBelts - w.branches.length} ` : sideBelts > 0 ? `支线 ${sideBelts} ` : `第 ${n} 段`;
       if (kind === 'Enc') return `${where}编码器脉冲`;
       if (kind === 'M') return `${where}${field === 'Run' ? '电机' : '速度'}`;
       return { Start: '开始按钮', Stop: '停止按钮', Pick: '取走箱子', Lamp_Run: '运行灯' }[key] ?? key;
@@ -93,8 +96,9 @@ let world = builder ? createWorld(builder.layout()) : sample.makeWorld();
 function makeDemo() {
   if (!builder) return sample.makeLogic();
   const layout = builder.layout();
-  // one speed per motor: the parts of the line first, then the branches
-  return createBuildLogic([...layout.parts, ...layout.branches].map((item) => item.speed), world.picker.sensorId);
+  // one speed per motor: the parts of the line first, then the branches, then the diverts
+  return createBuildLogic([...layout.parts, ...layout.branches, ...layout.diverts].map((item) => item.speed),
+    world.picker.sensorId, world.diverts.map((divert) => divert.name));
 }
 // how long each push button input stays on
 const buttonTime = Object.fromEntries(['Start', 'Stop', ...(sample.buttons ?? [])].map((name) => [name, 0]));
@@ -407,7 +411,8 @@ function setText(element, text) {
 
 function showNumbers() {
   if (editing) {
-    const branchNote = world.branches.length ? ` · 支线 ${world.branches.length} 条` : '';
+    const branchNote = (world.branches.length ? ` · 支线 ${world.branches.length} 条` : '')
+      + (world.diverts.length ? ` · 分流 ${world.diverts.length} 条` : '');
     const readerNote = world.readers.length ? ` · 读箱器 ${world.readers.length} 个` : '';
     setText(readout, `✎ 编辑中 · 输送机 ${world.parts.length} 段${branchNote} · 光电 ${world.sensors.length} 个${readerNote}`);
     setText(programLine, '新零件接在最后。改好后点“运行”。');

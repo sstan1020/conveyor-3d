@@ -1,7 +1,7 @@
 // 3D picture only: it reads the world from sim.js and draws it. It never moves a box by itself.
 import * as THREE from './lib/three.module.min.js';
 import { OrbitControls } from './lib/OrbitControls.js';
-import { BEAM_REACH, pathLength, poseOnPath, boxPose } from 'app/sim';
+import { BEAM_REACH, SWITCH_EYE_BEFORE, pathLength, poseOnPath, boxPose } from 'app/sim';
 
 const BELT_TOP = 0.8;    // height of the belt surface
 const BELT_WIDTH = 1.0;
@@ -16,6 +16,8 @@ const SELECTED = 0xff9f1a;   // frame of the part being edited
 const EYE_ON = 0x19d267;     // light beam of a blocked photo eye
 const EYE_OFF = 0xc9453c;
 const READER_OFF = 0x3b82c4; // beam of a box reader that sees nothing
+const SWITCH_ON = 0xff9f1a;  // arrow of a divert switch that sends the next box off
+const SWITCH_OFF = 0xf1efe8; // ... and straight on
 // box colours by the number a box reader tells: [body, edges]
 const BOX_LOOKS = { 1: [0xd9453a, 0x6d150e], 2: [0x3a7bd0, 0x10335f], 3: [0x4ca34c, 0x1a4a1a], 4: [0xf0c419, 0x7a5f00] };
 
@@ -37,6 +39,7 @@ export function createView(container, world, coveredTop = () => 0) {
   const important = new THREE.Box3();    // everything the camera has to keep in sight
   const frames = new Map();    // motor id -> material of its frame
   const beams = new Map();     // sensor id -> material of its light beam
+  const switches = [];         // divert switches: { name, straight, away } arrows on the belt
   let machine = null;          // everything that belongs to one machine, replaced as a whole
 
   function buildMachine() {
@@ -45,6 +48,7 @@ export function createView(container, world, coveredTop = () => 0) {
     important.makeEmpty();
     frames.clear();
     beams.clear();
+    switches.length = 0;
     for (const conveyor of world.conveyors) {
       const { model, frame } = buildConveyor(world.path, conveyor);
       machine.add(model);
@@ -71,6 +75,24 @@ export function createView(container, world, coveredTop = () => 0) {
       const { model, beam } = buildSensor(reader.path ?? world.path, reader, true);
       machine.add(model);
       beams.set(reader.id, beam);
+    }
+    for (const divert of world.diverts ?? []) {
+      // the eye just before the parting place, named like the switch
+      const { model, beam } = buildSensor(world.path, { id: divert.name, at: divert.leaveS - SWITCH_EYE_BEFORE });
+      machine.add(model);
+      beams.set(`${divert.name}_At`, beam);
+      // two arrows on the belt after the parting place: the one that shows is the way the next box goes
+      const straight = arrowOn(world.path, divert.leaveS + 0.15, SWITCH_OFF);
+      const away = arrowOn(divert.way, divert.leaveS + 0.55, SWITCH_ON);
+      machine.add(straight, away);
+      switches.push({ name: divert.name, straight, away });
+      if (divert.stopPlate) {
+        const endPose = poseOnPath(divert.way, pathLength(divert.way) + 0.045);
+        const plate = block(0.08, 0.34, BELT_WIDTH, 0xd9362b);
+        plate.position.set(endPose.x, BELT_TOP + 0.13, endPose.z);
+        plate.rotation.y = -endPose.angle;
+        machine.add(plate);
+      }
     }
   }
   buildMachine();
@@ -287,6 +309,10 @@ export function createView(container, world, coveredTop = () => 0) {
       for (const [id, material] of beams) {
         material.color.setHex(worldNow.io.inputs[id] ? EYE_ON : material.userData.off ?? EYE_OFF);
       }
+      for (const { name, straight, away } of switches) {
+        away.visible = Boolean(worldNow.io.outputs[name]);
+        straight.visible = !away.visible;
+      }
       matchBoxModels(worldNow.boxes);
       for (const box of worldNow.boxes) {
         const s = box.prevS + (box.s - box.prevS) * between;
@@ -451,6 +477,7 @@ function buildConveyor(sharedPath, conveyor) {
   const path = conveyor.path ?? sharedPath;
   const model = new THREE.Group();
   if (conveyor.lineOnly) {    // only the path line, e.g. a join drawn over the belt it joins
+    if (conveyor.to - conveyor.from < 0.02) return { model, frame: null };    // nothing to draw
     const only = barAlongPath(path, conveyor.from, conveyor.to, 0, PATH_LINE_WIDTH, BELT_TOP, BELT_TOP + 0.006, PATH_LINE);
     only.castShadow = false;
     only.material = new THREE.MeshBasicMaterial({ color: PATH_LINE, side: THREE.DoubleSide });
@@ -473,10 +500,12 @@ function buildConveyor(sharedPath, conveyor) {
   for (const side of [-1, 1]) {
     // a belt that comes in at an angle: each of its rails ends where it meets the line
     const railEnd = Math.min(to, conveyor.railTo?.[side] ?? to);
+    // a belt that leaves at an angle: each of its rails starts where it comes off the line
+    const railStart = Math.max(from, conveyor.railFrom?.[side] ?? from);
     // a side rail is left open where another belt joins this one; an opening can reach over
     // the end of this motor, or lie on another one
     const openings = (conveyor.openings ?? []).filter((gap) => gap.side === side).sort((a, b) => a.from - b.from);
-    let start = from;
+    let start = railStart;
     for (const gap of [...openings, { from: railEnd, to: railEnd }]) {
       const upTo = Math.min(gap.from, railEnd);
       if (upTo > start) {
@@ -502,14 +531,28 @@ function buildConveyor(sharedPath, conveyor) {
   const plate = namePlate(conveyor.id);
   // on the side of the frame the start view looks at, like a name plate on the real machine
   const side = conveyor.plateSide ?? (conveyor.id === 'M3' ? -1 : 1);
-  if (conveyor.plateAtStart) {    // beyond the free end of the belt, where nothing stands in front of it
-    plate.position.set(...beside(poseOnPath(path, -0.3), 0, BELT_TOP + 0.2));
+  if (conveyor.plateAtStart || conveyor.plateAtEnd) {    // beyond the free end of the belt, where nothing stands in front of it
+    plate.position.set(...beside(poseOnPath(path, conveyor.plateAtStart ? -0.3 : pathLength(path) + 0.35), 0, BELT_TOP + 0.2));
   } else {
     plate.position.set(...beside(poseOnPath(path, (from + to) / 2), side * (BELT_WIDTH / 2 + 0.16), BELT_TOP - 0.34));
   }
   model.add(plate);
 
   return { model, frame: frameBar.material };
+}
+
+// a flat arrow on the belt, pointing along the way at s
+function arrowOn(path, s, colour) {
+  const pose = poseOnPath(path, s);
+  const shape = new THREE.Shape();
+  for (const [i, [x, y]] of [[0.3, 0], [0.02, 0.17], [0.02, 0.06], [-0.3, 0.06], [-0.3, -0.06], [0.02, -0.06], [0.02, -0.17]].entries()) {
+    if (i) shape.lineTo(x, y);
+    else shape.moveTo(x, y);
+  }
+  const arrow = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide }));
+  arrow.rotation.set(-Math.PI / 2, 0, -pose.angle);
+  arrow.position.set(pose.x, BELT_TOP + 0.012, pose.z);
+  return arrow;
 }
 
 // a photo eye, or with reader = true a box reader: the same beam, with a reading head above
