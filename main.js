@@ -2,7 +2,8 @@
 // Every screen frame: run the scans that are due, then draw.
 import { SCAN, createWorld, stepWorld } from 'app/sim';
 import { createLogic } from 'app/logic';
-import { createMergeWorld, stepMergeWorld, bookedFrames, DISTANCES } from 'app/merge-sim';
+import { createMergeWorld, stepMergeWorld, bookedFrames, filterFrames, branchColour, MAIN_COLOUR, FILTER_COLOUR,
+  DISTANCES } from 'app/merge-sim';
 import { createMergeLogic } from 'app/merge-logic';
 import { createView } from 'app/view';
 import { stoppedScan } from 'app/wiring';
@@ -33,10 +34,15 @@ const SAMPLES = {
     step: stepMergeWorld,
     makeLogic: () => createMergeLogic(DISTANCES),
     programName: '汇流演示逻辑',
-    about: '支线箱子等到空位才放行，两条支线轮流 · 红框是订好的位置',
+    about: '支线箱子等到空位才放行，两条支线轮流',
+    legend: [[MAIN_COLOUR, '主线订位'], [branchColour(0), '支线 1'], [branchColour(1), '支线 2'], [FILTER_COLOUR, '滤波']],
     scl: false,
-    // flat frames on the belt: the places the control has booked
-    frames: (w, scan, between) => (scan.booked ? bookedFrames(w, scan.booked(), between) : []),
+    // flat frames on the belt: the places the control has booked, and its sensor filters
+    frames: (w, scan, between) => {
+      if (!scan.booked) return [];
+      const booked = scan.booked();
+      return [...bookedFrames(w, booked, between), ...filterFrames(w, booked.filter, between)];
+    },
     counts: (w) => `已出线 ${w.delivered} 个 · 撞车 ${w.collisions} 次`,
     names: {
       Start: '开始按钮', Stop: '停止按钮', B0: '主线光电（合流前）', B1: '支线 1 等待光电', B2: '支线 2 等待光电',
@@ -108,9 +114,19 @@ for (const part of document.querySelectorAll('.sclKey')) part.hidden = !sample.s
 const cellsButton = document.getElementById('toggleCells');    // shows or hides the frames
 cellsButton.hidden = !sample.frames;
 let showFrames = true;
+const legend = document.getElementById('legend');    // what the colours of the frames mean
+for (const [colour, text] of sample.legend ?? []) {
+  const item = document.createElement('span');
+  const mark = document.createElement('i');
+  mark.style.borderColor = `#${colour.toString(16).padStart(6, '0')}`;
+  item.append(mark, text);
+  legend.append(item);
+}
+legend.hidden = !sample.legend;
 cellsButton.addEventListener('click', () => {
   showFrames = !showFrames;
   cellsButton.classList.toggle('open', showFrames);
+  legend.hidden = !(sample.legend && showFrames);
 });
 
 // run the first 45 s before showing anything, so a visitor does not meet an empty line

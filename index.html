@@ -34,6 +34,10 @@
     .samples a[aria-current] { background: #1d2733; color: #fff; }
     #readout { font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
     .hint { font-size: 12px; line-height: 1.5; color: #5d6b7d; }
+    .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; }    /* the frame colours, on a dark ground like the belt */
+    .legend span { display: inline-flex; align-items: center; gap: 4px; }
+    .legend i { width: 12px; height: 5px; margin: 0 2px; border: 2px solid; background: #1f242d;
+                outline: 2px solid #1f242d; }    /* dark around it too, so a white frame shows on the white card */
     .touch { display: none; }
     @media (pointer: coarse), (max-width: 600px) { .keys { display: none; } .touch { display: inline; } }    /* no keyboard, or too narrow */
     .bar { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
@@ -133,10 +137,10 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=14", "app/logic": "./logic.js?v=14", "app/view": "./view.js?v=14",
-                   "app/scl": "./scl.js?v=14", "app/wiring": "./wiring.js?v=14", "app/panel": "./panel.js?v=14",
-                   "app/merge-sim": "./merge_sim.js?v=14", "app/merge-logic": "./merge_logic.js?v=14",
-                   "app/builder": "./builder.js?v=14", "app/build-logic": "./build_logic.js?v=14" } }
+    { "imports": { "app/sim": "./sim.js?v=15", "app/logic": "./logic.js?v=15", "app/view": "./view.js?v=15",
+                   "app/scl": "./scl.js?v=15", "app/wiring": "./wiring.js?v=15", "app/panel": "./panel.js?v=15",
+                   "app/merge-sim": "./merge_sim.js?v=15", "app/merge-logic": "./merge_logic.js?v=15",
+                   "app/builder": "./builder.js?v=15", "app/build-logic": "./build_logic.js?v=15" } }
   </script>
 </head>
 <body>
@@ -151,7 +155,8 @@
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
     <div id="about" class="hint" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 14</div>
+    <div id="legend" class="hint legend" hidden></div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 15</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
@@ -193,12 +198,12 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=14"></script>
+  <script type="module" src="./main.js?v=15"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=14"></script>
-  <script type="module" src="./update.js?v=14"></script>
-  <script type="module" src="./parts.js?v=14"></script>
-  <script type="module" src="./install.js?v=14"></script>
+  <script type="module" src="./share.js?v=15"></script>
+  <script type="module" src="./update.js?v=15"></script>
+  <script type="module" src="./parts.js?v=15"></script>
+  <script type="module" src="./install.js?v=15"></script>
 </body>
 </html>

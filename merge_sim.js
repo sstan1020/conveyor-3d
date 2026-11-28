@@ -18,7 +18,12 @@ const JOINS = [
 ];
 const FEED_CLEAR = 0.35;          // free space the supply leaves between two boxes on one belt
 const GRAZE = 0.001;              // cutting in by less than 1 mm is not a hit
-const BOOKED_COLOUR = 0xff3b30;   // frame of a booked place
+// frames: the places booked by the main line, one colour for each branch (as many branches as
+// there are; the colours start again after the last one), and the filter. Blue is only the filter.
+export const MAIN_COLOUR = 0xffffff;
+export const BRANCH_COLOURS = [0xff3b30, 0xc060ff, 0x2ee6a8, 0xff77c8, 0xffa31a];
+export const FILTER_COLOUR = 0x1e9bff;
+export const branchColour = (index) => BRANCH_COLOURS[index % BRANCH_COLOURS.length];    // index 0 = first branch
 
 const joinPlace = STRAIGHT + (BEND * Math.PI) / 2;    // metres along a branch to the middle of the main line
 const pulses = (metres) => Math.round(metres / PULSE_LENGTH);
@@ -101,18 +106,32 @@ export function bookedFrames(world, booked, between = 1) {
   // pulses counted so far, with the part of a pulse in between, so the frames glide like the belt
   const travel = world.prevBeltTravel + (world.beltTravel - world.prevBeltTravel) * between;
   const count = travel / (PULSE_LENGTH * 1e6);
-  return booked.fronts.map((place) => {
-    const front = POINT_X - (place - count) * PULSE_LENGTH - MAIN.from;
+  return booked.places.map((place) => {
+    const front = POINT_X - (place.front - count) * PULSE_LENGTH - MAIN.from;
     return {
-      id: place,
+      kind: 'booked',
+      id: place.front,
+      belt: place.belt,
       path: world.path,
       front,
       from: Math.max(0, front - booked.length * PULSE_LENGTH),
       to: Math.min(MAIN.to - MAIN.from, front),
       width: BOX_WIDTH + 0.18,
-      colour: BOOKED_COLOUR,
+      colour: place.belt === 0 ? MAIN_COLOUR : branchColour(place.belt - 1),
     };
   }).filter((frame) => frame.to > frame.from);
+}
+
+// Behind every box: how far the photo eye filters of the control still hold on.
+export function filterFrames(world, pulses, between = 1) {
+  return world.boxes.map((box) => {
+    const rear = box.prevS + (box.s - box.prevS) * between - box.size / 2;
+    return {
+      kind: 'filter', box: box.id, path: box.path,
+      from: Math.max(0, rear - pulses * PULSE_LENGTH), to: rear,
+      width: box.width + 0.08, colour: FILTER_COLOUR, lift: 0.002,
+    };
+  });
 }
 
 export function stepMergeWorld(world, dt) {
