@@ -1,36 +1,54 @@
 // Simulation only: no Three.js and no screen code in this file.
 // Units: metres and seconds. x and z are the two directions on the floor.
+// The conveyors obey ONLY the outputs in the variable table. The sensors write the inputs.
+
+export const SCAN = 0.01;    // one step of time, like a PLC scan cycle
+const BOX_SIZE = 0.6;
+const PICK_TIME = 0.6;             // seconds the pick command must stay on until the box is lifted
+export const BEAM_REACH = 0.62;    // the light beam of a photo eye goes this far to each side
 
 export function createWorld() {
+  // The path reads like driving directions: each piece goes on from where the one before ended.
+  const parts = [
+    { id: 'M1', pieces: [{ length: 5 }] },                 // infeed, straight
+    { id: 'M2', pieces: [{ radius: 1.6, turn: 180 }] },    // curve, in degrees
+    { id: 'M3', pieces: [{ length: 5 }] },                 // outfeed, straight back
+  ];
+  const path = { start: { x: -3.3, z: -1.6, angle: 0 }, pieces: parts.flatMap((part) => part.pieces) };
+
+  let done = 0;
+  const conveyors = parts.map((part) => {
+    const from = done;
+    done += pathLength(part);
+    return { id: part.id, from, to: done };    // the stretch of the path this motor carries
+  });
+
   return {
-    conveyors: [
-      {
-        id: 'C1', speed: 0.5, running: true,
-        // The path reads like driving directions: each piece goes on from where the one before ended.
-        path: {
-          start: { x: -3.3, z: -1.6, angle: 0 },
-          pieces: [
-            { length: 5 },                 // straight on
-            { radius: 1.6, turn: 180 },    // curve, in degrees
-            { length: 5 },                 // straight back
-          ],
-        },
-        // Timed stop bar at the end, a stand-in until the variable table drives it.
-        // openTime 5.25 s: the bar does not rise at the very moment a box reaches it.
-        stopper: { closed: true, timeLeft: 48, closedTime: 12, openTime: 5.25 },
+    path,
+    conveyors,
+    // Photo eyes. B2 sits far enough inside M3 that a box in its beam is always carried by M3,
+    // so stopping M2 cannot leave a box stuck in the beam.
+    sensors: [
+      { id: 'B1', at: conveyors[0].to - 0.05 },      // exit of M1
+      { id: 'B2', at: conveyors[2].from + 0.35 },    // entrance of M3
+      { id: 'B3', at: conveyors[2].to - 0.05 },      // pick station at the end stop
+    ],
+    picker: { sensorId: 'B3', gripTime: 0, done: false, taken: 0 },    // lifts the box off at B3
+    // supplies the line: a batch of boxes, then a rest
+    feeder: { every: 2.4, perBatch: 8, pause: 20, timeLeft: 0, inBatch: 0 },
+    // the variable table: all the program may see and all it may command
+    io: {
+      inputs: { Start: false, Stop: false, B1: false, B2: false, B3: false },
+      outputs: {
+        M1_Run: false, M1_Speed: 0,
+        M2_Run: false, M2_Speed: 0,
+        M3_Run: false, M3_Speed: 0,
+        Pick: false, Lamp_Run: false,
       },
-    ],
-    feeders: [
-      // puts a new box on the start of a conveyor
-      { conveyorId: 'C1', every: 2.4, timeLeft: 0, size: 0.6 },
-    ],
-    boxes: [],    // s = how far the centre of the box has travelled along its conveyor
+    },
+    boxes: [],    // s = how far the centre of the box has travelled along the line
     nextBoxId: 1,
   };
-}
-
-export function findConveyor(world, id) {
-  return world.conveyors.find((conveyor) => conveyor.id === id);
 }
 
 // ----- path -----
@@ -81,9 +99,9 @@ export function poseOnPath(path, s) {
 }
 
 // A box rests on its front and its rear, like a car on two axles, so it turns gently into a curve.
-export function boxPose(conveyor, s, size) {
-  const rear = poseOnPath(conveyor.path, s - size / 2);
-  const front = poseOnPath(conveyor.path, s + size / 2);
+export function boxPose(path, s, size) {
+  const rear = poseOnPath(path, s - size / 2);
+  const front = poseOnPath(path, s + size / 2);
   return {
     x: (rear.x + front.x) / 2,
     z: (rear.z + front.z) / 2,
@@ -105,9 +123,9 @@ export function footprintsOverlap(a, sizeA, b, sizeB) {
 }
 
 // The furthest place for a box behind another one: touching it, as real boxes do.
-export function touchingPlace(conveyor, box, ahead) {
-  const aheadPose = boxPose(conveyor, ahead.s, ahead.size);
-  const cutsIn = (s) => footprintsOverlap(boxPose(conveyor, s, box.size), box.size, aheadPose, ahead.size);
+export function touchingPlace(path, box, ahead) {
+  const aheadPose = boxPose(path, ahead.s, ahead.size);
+  const cutsIn = (s) => footprintsOverlap(boxPose(path, s, box.size), box.size, aheadPose, ahead.size);
 
   const faceToFace = ahead.s - (ahead.size + box.size) / 2;    // exact on a straight belt
   if (!cutsIn(faceToFace)) return faceToFace;
@@ -123,60 +141,115 @@ export function touchingPlace(conveyor, box, ahead) {
   return free;
 }
 
-// ----- one step of time -----
+// ----- one scan of time -----
 
-export function stepWorld(world, dt) {
-  for (const conveyor of world.conveyors) {
-    stepStopper(conveyor.stopper, dt);
-    if (conveyor.running) moveBoxes(world, conveyor, dt);
-  }
-  for (const feeder of world.feeders) stepFeeder(world, feeder, dt);
+// The conveyor under a place of the line.
+export function conveyorAt(world, s) {
+  return world.conveyors.find((conveyor) => s < conveyor.to) ?? world.conveyors.at(-1);
 }
 
-function stepStopper(stopper, dt) {
-  stopper.timeLeft -= dt;
-  if (stopper.timeLeft > 0) return;
-  stopper.closed = !stopper.closed;
-  stopper.timeLeft += stopper.closed ? stopper.closedTime : stopper.openTime;
+export function stepWorld(world, dt = SCAN) {
+  for (const box of world.boxes) box.prevS = box.s;    // the picture glides from prevS to s
+  moveBoxes(world, dt);
+  stepPicker(world, dt);
+  stepFeeder(world, dt);
+  readSensors(world);
 }
 
-function moveBoxes(world, conveyor, dt) {
-  const length = pathLength(conveyor.path);
+function moveBoxes(world, dt) {
+  const { outputs } = world.io;
+  const end = world.conveyors.at(-1).to;    // a fixed stop plate closes the line here
   // front box first, so each box sees the new place of the one ahead
-  const queue = world.boxes
-    .filter((box) => box.conveyorId === conveyor.id)
-    .sort((a, b) => b.s - a.s);
+  const queue = [...world.boxes].sort((a, b) => b.s - a.s);
 
   let ahead = null;
   for (const box of queue) {
-    let furthest = box.s + conveyor.speed * dt;
+    // the conveyor under the centre carries the box; past its end the next one takes over
+    const motor = conveyorAt(world, box.s).id;
+    let furthest = box.s + (outputs[`${motor}_Run`] ? outputs[`${motor}_Speed`] * dt : 0);
+    furthest = Math.min(furthest, end - box.size / 2);    // the stop plate (the belt slips under the box)
 
-    // rule 1: no further than touching the box ahead
-    if (ahead) furthest = Math.min(furthest, touchingPlace(conveyor, box, ahead));
-
-    // rule 2: a closed stop bar holds a box that has not passed it yet
-    const stopAt = length - box.size / 2;
-    if (conveyor.stopper.closed && box.s <= stopAt) furthest = Math.min(furthest, stopAt);
+    // no further than touching the box ahead (worked out only when they are close)
+    if (ahead && furthest > box.s && furthest > ahead.s - (ahead.size + box.size) / 2 - 0.3) {
+      furthest = Math.min(furthest, touchingPlace(world.path, box, ahead));
+    }
 
     box.s = Math.max(box.s, furthest);    // never backwards
     ahead = box;
   }
-
-  // For now a box leaves when its centre reaches the end. Later it is handed to the next conveyor.
-  world.boxes = world.boxes.filter((box) => box.conveyorId !== conveyor.id || box.s < length);
 }
 
-function stepFeeder(world, feeder, dt) {
-  feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
-  const conveyor = findConveyor(world, feeder.conveyorId);
-  if (feeder.timeLeft > 0 || !conveyor.running) return;
+// Does the box cut the light beam of a photo eye? Worked out from the real shapes, also in a curve.
+export function boxCutsBeam(path, box, at) {
+  if (Math.abs(box.s - at) > box.size) return false;    // far away
+  const pose = boxPose(path, box.s, box.size);
+  const eye = poseOnPath(path, at);
 
-  const box = { id: world.nextBoxId, conveyorId: conveyor.id, s: feeder.size / 2, size: feeder.size };
-  const noRoom = world.boxes.some((other) =>
-    other.conveyorId === conveyor.id && touchingPlace(conveyor, box, other) < box.s - 1e-9);
+  // one end of the beam, seen from the box: [along the box, across the box]
+  const seenFromBox = (side) => {
+    const x = eye.x - Math.sin(eye.angle) * side - pose.x;
+    const z = eye.z + Math.cos(eye.angle) * side - pose.z;
+    return [x * Math.cos(pose.angle) + z * Math.sin(pose.angle), z * Math.cos(pose.angle) - x * Math.sin(pose.angle)];
+  };
+  const one = seenFromBox(-BEAM_REACH);
+  const other = seenFromBox(BEAM_REACH);
+
+  // cut the beam down to the part inside the square of the box; is anything left?
+  let first = 0;
+  let last = 1;
+  for (const i of [0, 1]) {
+    const step = other[i] - one[i];
+    if (Math.abs(step) < 1e-12) {
+      if (Math.abs(one[i]) > box.size / 2) return false;
+      continue;
+    }
+    const a = (-box.size / 2 - one[i]) / step;
+    const b = (box.size / 2 - one[i]) / step;
+    first = Math.max(first, Math.min(a, b));
+    last = Math.min(last, Math.max(a, b));
+  }
+  return first <= last;
+}
+
+// Gripping takes a moment. One box per command: the command must go off before the next one.
+function stepPicker(world, dt) {
+  const { picker } = world;
+  const command = world.io.outputs.Pick;
+  picker.gripTime = command ? picker.gripTime + dt : 0;
+  if (!command) picker.done = false;
+  if (picker.done || picker.gripTime < PICK_TIME) return;
+
+  const sensor = world.sensors.find((one) => one.id === picker.sensorId);
+  const index = world.boxes.findIndex((box) => boxCutsBeam(world.path, box, sensor.at));
+  if (index < 0) return;
+  world.boxes.splice(index, 1);
+  picker.taken++;
+  picker.done = true;
+}
+
+function stepFeeder(world, dt) {
+  const { feeder } = world;
+  feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
+  if (feeder.timeLeft > 0 || !world.io.outputs.M1_Run) return;
+
+  const s = BOX_SIZE / 2;
+  const box = { id: world.nextBoxId, s, prevS: s, size: BOX_SIZE };
+  const noRoom = world.boxes.some((other) => other.s < 2 && touchingPlace(world.path, box, other) < s - 1e-9);
   if (noRoom) return;    // wait until the last box has moved on
 
   world.boxes.push(box);
   world.nextBoxId++;
-  feeder.timeLeft = feeder.every;
+  feeder.inBatch++;
+  if (feeder.inBatch < feeder.perBatch) {
+    feeder.timeLeft = feeder.every;
+  } else {
+    feeder.inBatch = 0;
+    feeder.timeLeft = feeder.pause;
+  }
+}
+
+function readSensors(world) {
+  for (const sensor of world.sensors) {
+    world.io.inputs[sensor.id] = world.boxes.some((box) => boxCutsBeam(world.path, box, sensor.at));
+  }
 }

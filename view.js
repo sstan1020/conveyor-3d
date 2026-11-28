@@ -1,10 +1,15 @@
 // 3D picture only: it reads the world from sim.js and draws it. It never moves a box by itself.
 import * as THREE from './lib/three.module.min.js';
 import { OrbitControls } from './lib/OrbitControls.js';
-import { findConveyor, pathLength, poseOnPath, boxPose } from './sim.js';
+import { BEAM_REACH, pathLength, poseOnPath, boxPose } from 'app/sim';
 
 const BELT_TOP = 0.8;    // height of the belt surface
 const BELT_WIDTH = 1.0;
+const BUTTON_STRIP = 80;     // pixels at the bottom covered by the buttons
+const RUNNING = 0x2f6fb5;    // frame colour of a running conveyor
+const STANDING = 0x8d97a6;
+const EYE_ON = 0x19d267;     // light beam of a blocked photo eye
+const EYE_OFF = 0xc9453c;
 
 export function createView(container, world) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -22,25 +27,33 @@ export function createView(container, world) {
 
   // everything the camera has to keep in sight
   const important = new THREE.Box3();
-  const stopBars = new Map();
+  const frames = new Map();    // motor id -> material of its frame
   for (const conveyor of world.conveyors) {
-    const model = buildConveyor(conveyor);
+    const { model, frame } = buildConveyor(world.path, conveyor);
     scene.add(model);
     important.expandByObject(model);
-
-    const end = poseOnPath(conveyor.path, pathLength(conveyor.path) + 0.05);
-    const bar = block(0.08, 0.34, BELT_WIDTH, 0xd9362b);
-    bar.position.set(end.x, 0, end.z);
-    bar.rotation.y = -end.angle;
-    scene.add(bar);
-    stopBars.set(conveyor.id, bar);
+    frames.set(conveyor.id, frame);
   }
-  important.max.y = BELT_TOP + 0.8;   // room for a box on the belt
+  important.max.y = BELT_TOP + 0.8;    // room for a box on the belt
+
+  const endPose = poseOnPath(world.path, pathLength(world.path) + 0.045);
+  const stopPlate = block(0.08, 0.34, BELT_WIDTH, 0xd9362b);
+  stopPlate.position.set(endPose.x, BELT_TOP + 0.13, endPose.z);
+  stopPlate.rotation.y = -endPose.angle;
+  scene.add(stopPlate);
+
+  const beams = new Map();    // sensor id -> material of its light beam
+  for (const sensor of world.sensors) {
+    const { model, beam } = buildSensor(world.path, sensor);
+    scene.add(model);
+    beams.set(sensor.id, beam);
+  }
 
   const boxModels = new Map();    // box id -> its 3D model
   const boxShapes = new Map();    // box size -> one model to copy from
+  let leaving = [];               // boxes being lifted off the line
 
-  // one model per box: made when the box appears, removed when it is gone
+  // one model per box: made when the box appears, lifted away when it is gone
   function matchBoxModels(boxes) {
     const present = new Set();
     for (const box of boxes) {
@@ -53,9 +66,22 @@ export function createView(container, world) {
     }
     for (const [id, model] of boxModels) {
       if (present.has(id)) continue;
-      scene.remove(model);
       boxModels.delete(id);
+      leaving.push({ model, since: performance.now(), height: model.position.y });
     }
+  }
+
+  function liftLeavingBoxes() {
+    leaving = leaving.filter(({ model, since, height }) => {
+      const part = (performance.now() - since) / 450;
+      if (part >= 1) {
+        scene.remove(model);
+        return false;
+      }
+      model.position.y = height + part * 1.1;
+      model.scale.setScalar(1 - part * 0.85);
+      return true;
+    });
   }
 
   // fingers: one drags to turn, two pinch to zoom (mouse: drag and wheel)
@@ -73,6 +99,8 @@ export function createView(container, world) {
     const height = container.clientHeight;
     renderer.setSize(width, height);
     camera.aspect = width / height;
+    // the buttons cover the bottom strip: move the picture up by half of it
+    camera.setViewOffset(width, height, 0, BUTTON_STRIP / 2, width, height);
     camera.updateProjectionMatrix();
 
     const tall = camera.aspect < 1;
@@ -80,7 +108,7 @@ export function createView(container, world) {
     if (userHasMoved && tall === wasTall) return;
     userHasMoved = false;
     wasTall = tall;
-    const distance = fitCamera(camera, important, controls.target);
+    const distance = fitCamera(camera, important, controls.target, (height - BUTTON_STRIP) / height);
     controls.maxDistance = distance * 2.5;
     controls.update();
   }
@@ -89,18 +117,24 @@ export function createView(container, world) {
 
   return {
     camera,
-    draw(worldNow) {
-      // stop bar: up when it holds, down under the belt surface when it lets boxes pass
-      for (const conveyor of worldNow.conveyors) {
-        stopBars.get(conveyor.id).position.y = conveyor.stopper.closed ? BELT_TOP + 0.13 : BELT_TOP - 0.19;
+    boxModels,
+    // between: how far the time is between the last scan and the next one (0..1)
+    draw(worldNow, between) {
+      for (const [motor, material] of frames) {
+        material.color.setHex(worldNow.io.outputs[`${motor}_Run`] ? RUNNING : STANDING);
+      }
+      for (const [id, material] of beams) {
+        material.color.setHex(worldNow.io.inputs[id] ? EYE_ON : EYE_OFF);
       }
       matchBoxModels(worldNow.boxes);
       for (const box of worldNow.boxes) {
-        const pose = boxPose(findConveyor(worldNow, box.conveyorId), box.s, box.size);
+        const s = box.prevS + (box.s - box.prevS) * between;
+        const pose = boxPose(worldNow.path, s, box.size);
         const model = boxModels.get(box.id);
         model.position.set(pose.x, BELT_TOP + box.size / 2, pose.z);
         model.rotation.y = -pose.angle;
       }
+      liftLeavingBoxes();
       controls.update();
       renderer.render(scene, camera);
     },
@@ -108,9 +142,9 @@ export function createView(container, world) {
 }
 
 // Stand just far enough back that the whole line fits, on a wide PC screen and on a tall phone.
-function fitCamera(camera, area, target) {
+function fitCamera(camera, area, target, freeHeight) {
   const tall = camera.aspect < 1;
-  const turn = THREE.MathUtils.degToRad(tall ? -72 : -25);   // tall screen: look more along the line
+  const turn = THREE.MathUtils.degToRad(tall ? -72 : -25);    // tall screen: look more along the line
   const lift = THREE.MathUtils.degToRad(tall ? 44 : 36);
   const toCamera = new THREE.Vector3(
     Math.sin(turn) * Math.cos(lift),
@@ -123,6 +157,7 @@ function fitCamera(camera, area, target) {
   area.getCenter(target);
   const tanUp = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const tanSide = tanUp * camera.aspect;
+  const tanFree = tanUp * freeHeight;    // only the part above the buttons counts
 
   // each corner of the area needs its own minimum distance; the largest one wins
   let distance = 0;
@@ -134,12 +169,12 @@ function fitCamera(camera, area, target) {
         distance = Math.max(
           distance,
           near + Math.abs(corner.dot(right)) / tanSide,
-          near + Math.abs(corner.dot(up)) / tanUp,
+          near + Math.abs(corner.dot(up)) / tanFree,
         );
       }
     }
   }
-  distance *= 1.1;   // some free edge
+  distance *= 1.1;    // some free edge
 
   camera.position.copy(target).addScaledVector(toCamera, distance);
   camera.lookAt(target);
@@ -187,26 +222,24 @@ function block(width, height, depth, color) {
   return solid(new THREE.BoxGeometry(width, height, depth), color);
 }
 
-// A bar with a rectangular cross section that follows the path.
-// side = how far from the middle line, bottom and top = heights.
-function barAlongPath(path, side, width, bottom, top, color) {
-  const length = pathLength(path);
-  const steps = Math.ceil(length / 0.08);
+// A point beside the path: offset to the side of the middle line, at a height.
+function beside(pose, offset, height) {
+  return [pose.x - Math.sin(pose.angle) * offset, height, pose.z + Math.cos(pose.angle) * offset];
+}
+
+// A bar with a rectangular cross section that follows the path from `from` to `to`.
+function barAlongPath(path, from, to, side, width, bottom, top, color) {
+  const steps = Math.ceil((to - from) / 0.08);
 
   // four corners of the cross section at every step
   const rings = [];
   for (let i = 0; i <= steps; i++) {
-    const pose = poseOnPath(path, (length * i) / steps);
-    const corner = (offset, height) => [
-      pose.x - Math.sin(pose.angle) * offset,
-      height,
-      pose.z + Math.cos(pose.angle) * offset,
-    ];
+    const pose = poseOnPath(path, from + ((to - from) * i) / steps);
     rings.push([
-      corner(side - width / 2, bottom),
-      corner(side + width / 2, bottom),
-      corner(side + width / 2, top),
-      corner(side - width / 2, top),
+      beside(pose, side - width / 2, bottom),
+      beside(pose, side + width / 2, bottom),
+      beside(pose, side + width / 2, top),
+      beside(pose, side - width / 2, top),
     ]);
   }
 
@@ -226,30 +259,82 @@ function barAlongPath(path, side, width, bottom, top, color) {
   return solid(geometry, color);
 }
 
-function buildConveyor(conveyor) {
-  const path = conveyor.path;
-  const model = new THREE.Group();
+// A small name plate that always faces the viewer.
+function namePlate(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 72;
+  const pen = canvas.getContext('2d');
+  pen.fillStyle = '#ffffff';
+  pen.fillRect(0, 0, 128, 72);
+  pen.fillStyle = '#1d2733';
+  pen.font = 'bold 44px system-ui, sans-serif';
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.fillText(text, 64, 39);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const plate = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
+  plate.scale.set(0.46, 0.26, 1);
+  return plate;
+}
 
-  model.add(barAlongPath(path, 0, BELT_WIDTH, BELT_TOP - 0.1, BELT_TOP, 0x333a44));               // belt
-  model.add(barAlongPath(path, 0, BELT_WIDTH + 0.08, BELT_TOP - 0.26, BELT_TOP - 0.1, 0x2f6fb5));  // frame
+function buildConveyor(path, conveyor) {
+  const model = new THREE.Group();
+  const from = conveyor.from + 0.012;    // a thin joint shows where one motor ends
+  const to = conveyor.to - 0.012;
+
+  model.add(barAlongPath(path, from, to, 0, BELT_WIDTH, BELT_TOP - 0.1, BELT_TOP, 0x333a44));    // belt
+  const frameBar = barAlongPath(path, from, to, 0, BELT_WIDTH + 0.08, BELT_TOP - 0.26, BELT_TOP - 0.1, RUNNING);
+  model.add(frameBar);
   for (const side of [-1, 1]) {
-    model.add(barAlongPath(path, side * (BELT_WIDTH / 2 + 0.03), 0.06, BELT_TOP - 0.04, BELT_TOP + 0.08, 0xdde3ea));
+    model.add(barAlongPath(path, from, to, side * (BELT_WIDTH / 2 + 0.03), 0.06, BELT_TOP - 0.04, BELT_TOP + 0.08, 0xdde3ea));
   }
 
-  const length = pathLength(path);
+  const length = to - from;
   const legHeight = BELT_TOP - 0.26;
-  const pairs = Math.round(length / 1.7) + 1;
+  const pairs = Math.max(2, Math.round(length / 1.7) + 1);
   for (let i = 0; i < pairs; i++) {
-    const pose = poseOnPath(path, 0.15 + (i * (length - 0.3)) / (pairs - 1));
+    const pose = poseOnPath(path, from + 0.15 + (i * (length - 0.3)) / (pairs - 1));
     for (const side of [-1, 1]) {
-      const offset = side * (BELT_WIDTH / 2 - 0.08);
       const leg = block(0.1, legHeight, 0.1, 0x6b7584);
-      leg.position.set(pose.x - Math.sin(pose.angle) * offset, legHeight / 2, pose.z + Math.cos(pose.angle) * offset);
+      leg.position.set(...beside(pose, side * (BELT_WIDTH / 2 - 0.08), legHeight / 2));
       leg.rotation.y = -pose.angle;
       model.add(leg);
     }
   }
-  return model;
+
+  const plate = namePlate(conveyor.id);
+  // on the side of the frame the start view looks at, like a name plate on the real machine
+  const side = conveyor.id === 'M3' ? -1 : 1;
+  plate.position.set(...beside(poseOnPath(path, (from + to) / 2), side * (BELT_WIDTH / 2 + 0.16), BELT_TOP - 0.34));
+  model.add(plate);
+
+  return { model, frame: frameBar.material };
+}
+
+function buildSensor(path, sensor) {
+  const model = new THREE.Group();
+  const pose = poseOnPath(path, sensor.at);
+  const reach = BEAM_REACH;
+
+  for (const side of [-1, 1]) {
+    const post = block(0.07, 0.62, 0.07, 0x454e5c);
+    post.position.set(...beside(pose, side * reach, BELT_TOP + 0.05));
+    post.rotation.y = -pose.angle;
+    model.add(post);
+  }
+
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, reach * 2), new THREE.MeshBasicMaterial({ color: EYE_OFF }));
+  beam.position.set(pose.x, BELT_TOP + 0.3, pose.z);
+  beam.rotation.y = -pose.angle;
+  model.add(beam);
+
+  const plate = namePlate(sensor.id);
+  plate.position.set(...beside(pose, -(reach + 0.15), BELT_TOP + 0.62));
+  model.add(plate);
+
+  return { model, beam: beam.material };
 }
 
 function buildBox(size) {
