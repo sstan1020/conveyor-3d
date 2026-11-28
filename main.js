@@ -58,12 +58,15 @@ const SAMPLES = {
     programName: '全部电机开（还没接 SCL）',
     about: '',
     scl: false,
-    counts: (w) => `线上 ${w.boxes.length} 个 · 出线 ${w.delivered + w.picker.taken} 个`,
-    nameOf: (key) => {
+    counts: (w) => `线上 ${w.boxes.length} 个 · 出线 ${w.delivered + w.picker.taken} 个`
+      + (w.branches.length ? ` · 撞车 ${w.collisions} 次` : ''),
+    // motor n is a part of the line, or after the last part a branch
+    nameOf: (key, w) => {
       const [, kind, n, field] = /^(B|Enc|M)(\d+)(?:_(Run|Speed))?$/.exec(key) ?? [];
       if (kind === 'B') return `光电 ${n}`;
-      if (kind === 'Enc') return `第 ${n} 段编码器脉冲`;
-      if (kind === 'M') return field === 'Run' ? `第 ${n} 段电机` : `第 ${n} 段速度`;
+      const where = n > w.parts.length ? `支线 ${n - w.parts.length} ` : `第 ${n} 段`;
+      if (kind === 'Enc') return `${where}编码器脉冲`;
+      if (kind === 'M') return `${where}${field === 'Run' ? '电机' : '速度'}`;
       return { Start: '开始按钮', Stop: '停止按钮', Pick: '取走箱子', Lamp_Run: '运行灯' }[key] ?? key;
     },
   },
@@ -194,7 +197,7 @@ function buildTable() {
       const row = document.createElement('div');
       row.className = 'row';
       // only names made by this page go into this text
-      row.innerHTML = `<code>${key}</code><span>${sample.nameOf?.(key) ?? sample.names[key]}</span><b></b>`;
+      row.innerHTML = `<code>${key}</code><span>${sample.nameOf?.(key, world) ?? sample.names[key]}</span><b></b>`;
       table.append(row);
       cells.push({ group, key, cell: row.querySelector('b') });
     }
@@ -289,7 +292,8 @@ if (builder) {
     const layout = builder.layout();
     editing = false;
     const next = createWorld(layout);
-    programScan = createBuildLogic(layout.parts.map((part) => part.speed), next.picker.sensorId);
+    // one speed per motor: the parts of the line first, then the branches
+    programScan = createBuildLogic([...layout.parts, ...layout.branches].map((item) => item.speed), next.picker.sensorId);
     programName = sample.programName;
     due = 0;
     use(next);
@@ -331,7 +335,8 @@ function setText(element, text) {
 
 function showNumbers() {
   if (editing) {
-    setText(readout, `✎ 编辑中 · 输送机 ${world.conveyors.length} 段 · 光电 ${world.sensors.length} 个`);
+    const branchNote = world.branches.length ? ` · 支线 ${world.branches.length} 条` : '';
+    setText(readout, `✎ 编辑中 · 输送机 ${world.parts.length} 段${branchNote} · 光电 ${world.sensors.length} 个`);
     setText(programLine, '新零件接在最后。改好后点“运行”。');
     return;
   }

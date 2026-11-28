@@ -143,7 +143,8 @@
                  bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
     }
     .builderHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .builder button { min-height: 40px; min-width: 44px; font-size: 14px; }
+    .builder button { min-height: 40px; min-width: 44px; font-size: 14px; white-space: nowrap; }
+    @media (min-width: 700px) { .builder.folded { width: auto; } }    /* folded: only as wide as its one line */
     .builder button:disabled { opacity: .45; cursor: default; }
     .builder h2 { margin: 12px 0 4px; font-size: 13px; color: #5d6b7d; }
     .chips, .templates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -158,11 +159,11 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=19", "app/logic": "./logic.js?v=19", "app/view": "./view.js?v=19",
-                   "app/scl": "./scl.js?v=19", "app/wiring": "./wiring.js?v=19", "app/panel": "./panel.js?v=19",
-                   "app/merge-sim": "./merge_sim.js?v=19", "app/merge-logic": "./merge_logic.js?v=19",
-                   "app/builder": "./builder.js?v=19", "app/build-logic": "./build_logic.js?v=19",
-                   "app/music": "./music.js?v=19" } }
+    { "imports": { "app/sim": "./sim.js?v=20", "app/logic": "./logic.js?v=20", "app/view": "./view.js?v=20",
+                   "app/scl": "./scl.js?v=20", "app/wiring": "./wiring.js?v=20", "app/panel": "./panel.js?v=20",
+                   "app/merge-sim": "./merge_sim.js?v=20", "app/merge-logic": "./merge_logic.js?v=20",
+                   "app/builder": "./builder.js?v=20", "app/build-logic": "./build_logic.js?v=20",
+                   "app/music": "./music.js?v=20" } }
   </script>
 </head>
 <body>
@@ -179,7 +180,7 @@
     <div id="about" class="hint" hidden></div>
     <div id="calib" class="calib" hidden><span id="calibText"></span><button id="calibrate">校准</button></div>
     <div id="legend" class="hint legend" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 19</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 20</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
@@ -215,7 +216,7 @@
       <h2>组件库</h2>
       <button id="partsClose">✕ 关闭</button>
     </div>
-    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。“自己搭”里能添加直线、弯道、光电、挡板和取货位；汇入和分流还在做。</p>
+    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。“自己搭”里能添加直线、弯道、光电、挡板、取货位和任意角度的汇入支线；分流还在做。</p>
     <div id="partsList"></div>
   </div>
 
@@ -223,14 +224,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=19"></script>
+  <script type="module" src="./main.js?v=20"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=19"></script>
-  <script type="module" src="./update.js?v=19"></script>
-  <script type="module" src="./parts.js?v=19"></script>
-  <script type="module" src="./sound.js?v=19"></script>
-  <script type="module" src="./awake.js?v=19"></script>
-  <script type="module" src="./install.js?v=19"></script>
+  <script type="module" src="./share.js?v=20"></script>
+  <script type="module" src="./update.js?v=20"></script>
+  <script type="module" src="./parts.js?v=20"></script>
+  <script type="module" src="./sound.js?v=20"></script>
+  <script type="module" src="./awake.js?v=20"></script>
+  <script type="module" src="./install.js?v=20"></script>
 </body>
 </html>

@@ -14,6 +14,9 @@ export const PULSE_LENGTH = 0.05;  // one encoder pulse for every 5 cm the belt 
 //   eyes: [{ part, at }]                                photo eye on part number `part` (0..), `at` metres from its start
 //   end: 'exit' (boxes leave), 'stop' (stop plate), 'pick' (stop plate, pick station with its eye)
 //   supply: { every, perBatch, pause }                  seconds between boxes, boxes per batch, rest after a batch
+//   branches: [{ part, at, angle, side, length, every, eyes: [{ at }] }]   a branch that joins a STRAIGHT part
+//       at `at` metres from its start, at any angle (degrees) from 'left' or 'right'; `length` is its
+//       straight belt before the bend into the line, `every` its seconds between boxes, eyes from its start
 export const U_LINE = {
   start: { x: -3.3, z: -1.6, angle: 0 },
   parts: [
@@ -33,45 +36,121 @@ export function pieceOf(part) {
   return { length: part.length };
 }
 
+export const JOIN_RADIUS = 0.4;    // the small bend where a branch turns into the line
+const BELT_HALF = 0.5;             // half the width of a belt
+
+// How long a branch must be at least, so that it starts clear of the line it joins.
+export function shortestBranch(angle) {
+  const a = (angle * Math.PI) / 180;
+  return Math.max(0.8, Math.ceil(((1.05 - JOIN_RADIUS * (1 - Math.cos(a))) / Math.sin(a)) * 10) / 10);
+}
+
+// The way of a box from a branch: straight, the bend into the line, then on along the line.
+// It is worked out backwards from the place where it joins, so any angle fits exactly.
+function branchPath(mainPath, mainParts, joinS, spec) {
+  const join = poseOnPath(mainPath, joinS);
+  const turn = (spec.side === 'right' ? 1 : -1) * spec.angle;
+  const bend = { radius: JOIN_RADIUS, turn };
+  const joinAt = spec.length + pieceLength(bend);
+  const back = poseOnPath({
+    start: { x: join.x, z: join.z, angle: join.angle + Math.PI },
+    pieces: [{ radius: JOIN_RADIUS, turn: -turn }, { length: spec.length }],
+  }, joinAt);
+  const rest = [{ length: mainParts[spec.part].to - joinS }, ...mainPath.pieces.slice(spec.part + 1)];
+  return {
+    path: { start: { x: back.x, z: back.z, angle: back.angle - Math.PI }, pieces: [{ length: spec.length }, bend, ...rest] },
+    joinAt,
+  };
+}
+
+// Where along a branch a point `across` metres beside its middle first comes within `near`
+// metres of the middle of the line, and how far along the line that is (from the join).
+function reaches(route, join, side, across, near) {
+  const toward = side === 'right' ? 1 : -1;
+  for (let s = 0; s <= route.joinAt + 1e-9; s += 0.01) {
+    const pose = poseOnPath(route.path, s);
+    const x = pose.x - Math.sin(pose.angle) * across - join.x;
+    const z = pose.z + Math.cos(pose.angle) * across - join.z;
+    if (toward * (z * Math.cos(join.angle) - x * Math.sin(join.angle)) <= near) {
+      return { s, along: x * Math.cos(join.angle) + z * Math.sin(join.angle) };
+    }
+  }
+  return { s: route.joinAt, along: 0 };
+}
+
 export function createWorld(layout = U_LINE) {
   // The path reads like driving directions: each piece goes on from where the one before ended.
   const pieces = layout.parts.map(pieceOf);
   const path = { start: layout.start ?? { x: 0, z: 0, angle: 0 }, pieces };
 
   let done = 0;
-  const conveyors = pieces.map((piece, i) => {
+  const parts = pieces.map((piece, i) => {
     const from = done;
     done += pathLength({ pieces: [piece] });
     return { id: `M${i + 1}`, from, to: done };    // the stretch of the path this motor carries
   });
-  const end = conveyors.at(-1).to;
+  const end = parts.at(-1).to;
+  const conveyors = [...parts];
 
-  // photo eyes, numbered along the line: B1, B2, ...
-  const sensors = layout.eyes.map((eye) => ({ at: conveyors[eye.part].from + eye.at }));
+  // photo eyes on the line, numbered along it: B1, B2, ...
+  const sensors = layout.eyes.map((eye) => ({ at: parts[eye.part].from + eye.at }));
   const pickEye = layout.end === 'pick' ? { at: end - 0.05 } : null;
   if (pickEye) sensors.push(pickEye);
   sensors.sort((a, b) => a.at - b.at);
+
+  // branches: their motors and eyes get the numbers after those of the line
+  const openings = [];
+  const branches = (layout.branches ?? []).map((spec, k) => {
+    const joinS = parts[spec.part].from + spec.at;
+    const route = branchPath(path, parts, joinS, spec);
+    const join = poseOnPath(path, joinS);
+    const side = spec.side === 'right' ? 1 : -1;
+    const id = `M${parts.length + k + 1}`;
+    // the rail of the line is left open where the two edges of the branch belt cross it
+    const edges = [-BELT_HALF, BELT_HALF].map((across) => reaches(route, join, spec.side, across, BELT_HALF + 0.03).along);
+    openings.push({ side, from: joinS + Math.min(...edges) - 0.03, to: joinS + Math.max(...edges) + 0.03 });
+    const drawTo = Math.max(...[-BELT_HALF, BELT_HALF].map((across) => reaches(route, join, spec.side, across, BELT_HALF).s));
+    const railTo = Object.fromEntries([-1, 1].map((r) => [r, reaches(route, join, spec.side, r * (BELT_HALF + 0.03), BELT_HALF + 0.06).s]));
+    conveyors.push({ id, path: route.path, from: 0, to: drawTo, plateAtStart: true, lower: 0.002, railTo });
+    const under = parts.find((part) => joinS <= part.to) ?? parts.at(-1);
+    conveyors.push({ id: `${id}-bend`, motor: under.id, path: route.path, from: drawTo, to: route.joinAt, lineOnly: true });
+    for (const eye of spec.eyes ?? []) sensors.push({ at: eye.at, path: route.path, branch: k });
+    return {
+      id, path: route.path, joinAt: route.joinAt, joinS,
+      offset: joinS - route.joinAt,    // place on its own way + offset = place on the line
+      handOver: reaches(route, join, spec.side, 0, BELT_HALF).s,    // its middle is over the line belt from here
+      feeder: { every: spec.every ?? 5, timeLeft: 0.7 * (k + 1) },
+    };
+  });
+  for (const part of parts) part.openings = openings;
   sensors.forEach((sensor, i) => { sensor.id = `B${i + 1}`; });
 
   const supply = layout.supply ?? { every: 3, perBatch: Infinity, pause: 0 };
+  const motors = [...parts.map((part) => part.id), ...branches.map((branch) => branch.id)];
   const inputs = { Start: false, Stop: false };
   for (const sensor of sensors) inputs[sensor.id] = false;
-  conveyors.forEach((_, i) => { inputs[`Enc${i + 1}`] = false; });
+  motors.forEach((_, i) => { inputs[`Enc${i + 1}`] = false; });
   const outputs = {};
-  for (const { id } of conveyors) { outputs[`${id}_Run`] = false; outputs[`${id}_Speed`] = 0; }
+  for (const id of motors) { outputs[`${id}_Run`] = false; outputs[`${id}_Speed`] = 0; }
   if (pickEye) outputs.Pick = false;
   outputs.Lamp_Run = false;
 
   return {
     path,
+    parts,      // the stretches of the line itself
+    end,
+    motors,
+    branches,
     conveyors,
     sensors,
+    collisions: 0,    // boxes that came together from different belts and cut into each other
+    hitPairs: new Set(),
     stopPlate: layout.end !== 'exit',
     // lifts the box off at the pick eye
     picker: { sensorId: pickEye?.id ?? null, gripTime: 0, done: false, taken: 0 },
     // supplies the line: a batch of boxes, then a rest
     feeder: { every: supply.every, perBatch: supply.perBatch, pause: supply.pause, timeLeft: 0, inBatch: 0 },
-    beltTravel: conveyors.map(() => 0),    // micrometres each belt has run, for the encoders (whole numbers: no drift)
+    beltTravel: motors.map(() => 0),    // micrometres each belt has run, for the encoders (whole numbers: no drift)
     delivered: 0,    // boxes that left at an open end
     // the variable table: all the program may see and all it may command
     io: { inputs, outputs },
@@ -154,11 +233,13 @@ export function footprintsOverlap(a, sizeA, b, sizeB) {
 }
 
 // The furthest place for a box behind another one: touching it, as real boxes do.
-export function touchingPlace(path, box, ahead) {
-  const aheadPose = boxPose(path, ahead.s, ahead.size);
+// aheadPath and aheadAt: for a box ahead that came another way, its own way, and where it is
+// measured along the way of the box behind.
+export function touchingPlace(path, box, ahead, aheadPath = path, aheadAt = ahead.s) {
+  const aheadPose = boxPose(aheadPath, ahead.s, ahead.size);
   const cutsIn = (s) => footprintsOverlap(boxPose(path, s, box.size), box.size, aheadPose, ahead.size);
 
-  const faceToFace = ahead.s - (ahead.size + box.size) / 2;    // exact on a straight belt
+  const faceToFace = aheadAt - (ahead.size + box.size) / 2;    // exact on a straight belt
   if (!cutsIn(faceToFace)) return faceToFace;
 
   // in a curve the inner corners meet first: search back for the place where they just touch
@@ -176,22 +257,51 @@ export function touchingPlace(path, box, ahead) {
 
 // The conveyor under a place of the line.
 export function conveyorAt(world, s) {
-  return world.conveyors.find((conveyor) => s < conveyor.to) ?? world.conveyors.at(-1);
+  return world.parts.find((part) => s < part.to) ?? world.parts.at(-1);
 }
+
+// A box from the line has no `branch`. A branch box keeps its own way all along, so it turns in
+// smoothly; its place on the line is that plus the branch's offset.
+const wayOf = (world, box) => box.path ?? world.path;
+const offsetOf = (world, box) => (box.branch === undefined ? 0 : world.branches[box.branch].offset);
+const lineS = (world, box) => box.s + offsetOf(world, box);
+const onLine = (world, box) => box.branch === undefined || box.s >= world.branches[box.branch].joinAt;
 
 export function stepWorld(world, dt = SCAN) {
   for (const box of world.boxes) box.prevS = box.s;    // the picture glides from prevS to s
   moveBoxes(world, dt);
+  if (world.branches.length) countHits(world);
   stepPicker(world, dt);
   stepFeeder(world, dt);
+  for (const branch of world.branches) stepBranchFeeder(world, branch, dt);
   readSensors(world);
   stepEncoders(world, dt);
+}
+
+// Boxes from different belts do not keep clear by themselves: judged from their real shapes.
+function countHits(world) {
+  const poses = world.boxes.map((box) => boxPose(wayOf(world, box), box.s, box.size));
+  for (let i = 0; i < poses.length; i++) {
+    for (let j = i + 1; j < poses.length; j++) {
+      if (Math.hypot(poses[i].x - poses[j].x, poses[i].z - poses[j].z) > 1) continue;
+      const a = world.boxes[i];
+      const b = world.boxes[j];
+      if (!footprintsOverlap(poses[i], a.size - 0.001, poses[j], b.size - 0.001)) continue;    // 1 mm is no hit
+      const pair = `${a.id}-${b.id}`;
+      if (!world.hitPairs.has(pair)) {
+        world.hitPairs.add(pair);
+        world.collisions++;
+      }
+      a.hit = true;    // the picture shows it in red
+      b.hit = true;
+    }
+  }
 }
 
 // each belt turns an encoder: the signal changes every half pulse of travel
 function stepEncoders(world, dt) {
   const { inputs, outputs } = world.io;
-  world.conveyors.forEach(({ id }, i) => {
+  world.motors.forEach((id, i) => {
     if (outputs[`${id}_Run`]) world.beltTravel[i] += Math.max(0, Math.round(outputs[`${id}_Speed`] * dt * 1e6));
     inputs[`Enc${i + 1}`] = Math.floor(world.beltTravel[i] / (PULSE_LENGTH * 5e5)) % 2 === 1;
   });
@@ -199,37 +309,48 @@ function stepEncoders(world, dt) {
 
 function moveBoxes(world, dt) {
   const { outputs } = world.io;
-  const end = world.conveyors.at(-1).to;    // a fixed stop plate closes the line here
+  const { end } = world;    // a fixed stop plate closes the line here
   // front box first, so each box sees the new place of the one ahead
-  const queue = [...world.boxes].sort((a, b) => b.s - a.s);
+  const queue = [...world.boxes].sort((a, b) => lineS(world, b) - lineS(world, a));
 
-  let ahead = null;
+  let aheadOnLine = null;          // the last box already handled that is on the line
+  const aheadFrom = new Map();     // and for each branch, its own box ahead
   for (const box of queue) {
-    // the conveyor under the centre carries the box; past its end the next one takes over
-    const motor = conveyorAt(world, box.s).id;
+    const branch = box.branch === undefined ? null : world.branches[box.branch];
+    const inLine = onLine(world, box);
+    // the belt under the centre carries the box: its branch until it is over the line belt
+    const motor = branch && box.s < branch.handOver ? branch.id : conveyorAt(world, lineS(world, box)).id;
     let furthest = box.s + (outputs[`${motor}_Run`] ? outputs[`${motor}_Speed`] * dt : 0);
-    if (world.stopPlate) furthest = Math.min(furthest, end - box.size / 2);    // the stop plate (the belt slips under the box)
+    if (world.stopPlate && inLine) furthest = Math.min(furthest, end - box.size / 2 - offsetOf(world, box));    // the belt slips under the box
 
     // no further than touching the box ahead (worked out only when they are close)
-    if (ahead && furthest > box.s && furthest > ahead.s - (ahead.size + box.size) / 2 - 0.3) {
-      furthest = Math.min(furthest, touchingPlace(world.path, box, ahead));
+    const ahead = inLine ? aheadOnLine : aheadFrom.get(box.branch);
+    if (ahead && furthest > box.s) {
+      const aheadAt = lineS(world, ahead) - offsetOf(world, box);
+      // (in a tight bend the inner corners meet while the middles are still well apart along the way)
+      if (furthest > aheadAt - (ahead.size + box.size) / 2 - box.size) {
+        furthest = Math.min(furthest, touchingPlace(wayOf(world, box), box, ahead, wayOf(world, ahead), aheadAt));
+      }
     }
 
     box.s = Math.max(box.s, furthest);    // never backwards
-    ahead = box;
+    if (inLine) aheadOnLine = box;
+    if (branch) aheadFrom.set(box.branch, box);
   }
   if (!world.stopPlate) {    // an open end: a box leaves when its middle passes the end
     const before = world.boxes.length;
-    world.boxes = world.boxes.filter((box) => box.s < end);
+    world.boxes = world.boxes.filter((box) => lineS(world, box) < end);
     world.delivered += before - world.boxes.length;
   }
 }
 
 // Does the box cut the light beam of a photo eye? Worked out from the real shapes, also in a curve.
-export function boxCutsBeam(path, box, at) {
-  if (Math.abs(box.s - at) > box.size) return false;    // far away
-  const pose = boxPose(path, box.s, box.size);
+// boxPath: the way the box is on, if the eye stands on another one.
+export function boxCutsBeam(path, box, at, boxPath = path) {
+  if (boxPath === path && Math.abs(box.s - at) > box.size) return false;    // far away
+  const pose = boxPose(boxPath, box.s, box.size);
   const eye = poseOnPath(path, at);
+  if (boxPath !== path && Math.hypot(pose.x - eye.x, pose.z - eye.z) > BEAM_REACH + box.size) return false;
 
   // one end of the beam, seen from the box: [along the box, across the box]
   const seenFromBox = (side) => {
@@ -267,23 +388,33 @@ function stepPicker(world, dt) {
   if (picker.done || picker.gripTime < PICK_TIME) return;
 
   const sensor = world.sensors.find((one) => one.id === picker.sensorId);
-  const index = world.boxes.findIndex((box) => boxCutsBeam(world.path, box, sensor.at));
+  const index = world.boxes.findIndex((box) => boxCutsBeam(world.path, box, sensor.at, wayOf(world, box)));
   if (index < 0) return;
   world.boxes.splice(index, 1);
   picker.taken++;
   picker.done = true;
 }
 
+// With branches, a box of another belt can be where a new box would appear, so the supply waits
+// for it too: judged from the real shapes.
+function spaceTaken(world, way, box) {
+  if (!world.branches.length) return false;
+  const pose = boxPose(way, box.s, box.size);
+  return world.boxes.some((other) => footprintsOverlap(pose, box.size,
+    boxPose(wayOf(world, other), other.s, other.size), other.size));
+}
+
 function stepFeeder(world, dt) {
   const { feeder } = world;
   feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
-  if (feeder.timeLeft > 0 || !world.io.outputs[`${world.conveyors[0].id}_Run`]) return;
-  if (world.conveyors.at(-1).to < BOX_SIZE) return;    // a line shorter than a box takes none
+  if (feeder.timeLeft > 0 || !world.io.outputs[`${world.parts[0].id}_Run`]) return;
+  if (world.end < BOX_SIZE) return;    // a line shorter than a box takes none
 
   const s = BOX_SIZE / 2;
   const box = { id: world.nextBoxId, s, prevS: s, size: BOX_SIZE };
-  const noRoom = world.boxes.some((other) => other.s < 2 && touchingPlace(world.path, box, other) < s - 1e-9);
-  if (noRoom) return;    // wait until the last box has moved on
+  const noRoom = world.boxes.some((other) => onLine(world, other) && lineS(world, other) < 2
+    && touchingPlace(world.path, box, other, wayOf(world, other), lineS(world, other)) < s - 1e-9);
+  if (noRoom || spaceTaken(world, world.path, box)) return;    // wait until the last box has moved on
 
   world.boxes.push(box);
   world.nextBoxId++;
@@ -296,8 +427,24 @@ function stepFeeder(world, dt) {
   }
 }
 
+// the supply of one branch: a box at its start when its belt runs and there is room
+function stepBranchFeeder(world, branch, dt) {
+  const { feeder } = branch;
+  feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
+  if (feeder.timeLeft > 0 || !world.io.outputs[`${branch.id}_Run`]) return;
+  const index = world.branches.indexOf(branch);
+  const s = BOX_SIZE / 2;
+  const box = { id: world.nextBoxId, s, prevS: s, size: BOX_SIZE, path: branch.path, branch: index };
+  if (world.boxes.some((other) => other.branch === index && other.s < 2 && touchingPlace(branch.path, box, other) < s - 1e-9)) return;
+  if (spaceTaken(world, branch.path, box)) return;
+  world.boxes.push(box);
+  world.nextBoxId++;
+  feeder.timeLeft = feeder.every;
+}
+
 function readSensors(world) {
   for (const sensor of world.sensors) {
-    world.io.inputs[sensor.id] = world.boxes.some((box) => boxCutsBeam(world.path, box, sensor.at));
+    const eyeWay = sensor.path ?? world.path;
+    world.io.inputs[sensor.id] = world.boxes.some((box) => boxCutsBeam(eyeWay, box, sensor.at, wayOf(world, box)));
   }
 }

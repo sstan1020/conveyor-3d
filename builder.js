@@ -1,11 +1,13 @@
 // "自己搭": the list of parts the user builds, its settings panel, undo, and keeping it in this
 // browser. No 3D and no machine here; the page shows each new list through `onChange`.
-import { U_LINE, pieceOf, poseOnPath, pathLength } from 'app/sim';
+// The line is a chain of parts. A branch comes into one of its straight parts at any angle.
+import { U_LINE, pieceOf, poseOnPath, pathLength, shortestBranch, boxCutsBeam, JOIN_RADIUS } from 'app/sim';
 
 const KEY = 'sim3d-layout';
-const STARTER = { parts: [{ type: 'straight', length: 3, speed: 0.5 }], eyes: [], end: 'stop', supply: { every: 3, perBatch: Infinity, pause: 0 } };
+const STARTER = { parts: [{ type: 'straight', length: 3, speed: 0.5 }], eyes: [], branches: [], end: 'stop', supply: { every: 3, perBatch: Infinity, pause: 0 } };
 const MOST_PARTS = 30;
-const MOST_EYES = 12;
+const MOST_EYES = 12;             // on the line and on the branches together
+const MOST_BRANCHES = 6;
 const SHORTEST_PART = 0.8;    // metres, for a curve measured along its middle line
 
 // ----- the list of parts -----
@@ -16,6 +18,13 @@ const number = (value, fallback, low, high) => {
 };
 
 export const partLength = (part) => pathLength({ pieces: [pieceOf(part)] });
+const floorTo = (metres) => Math.floor(metres * 100) / 100;
+// where the eye of a new branch goes: far enough back that its beam does not reach the line
+export function eyePlace(length, angle) {
+  const a = (angle * Math.PI) / 180;
+  return Math.max(0, Math.floor((length - (1.0 - JOIN_RADIUS * (1 - Math.cos(a))) / Math.sin(a)) * 100) / 100);
+}
+export const eyeCount = (layout) => layout.eyes.length + layout.branches.reduce((sum, b) => sum + b.eyes.length, 0);
 
 // Turns anything (a typed value, something kept from before) into a list that can be built.
 // What had to be changed shows at once in the fields.
@@ -28,13 +37,36 @@ export function tidy(raw) {
     return { type: 'curve', radius, angle: number(part.angle, 90, Math.max(10, smallest), 180), side: part.side === 'right' ? 'right' : 'left', speed };
   });
   if (!parts.length) parts.push({ ...STARTER.parts[0] });
+  const onPart = (index) => Number.isInteger(index) && index >= 0 && index < parts.length;
   const eyes = (Array.isArray(raw?.eyes) ? raw.eyes : [])
-    .filter((eye) => Number.isInteger(eye.part) && eye.part >= 0 && eye.part < parts.length)
+    .filter((eye) => onPart(eye.part))
     .slice(0, MOST_EYES)
-    .map((eye) => ({ part: eye.part, at: number(eye.at, 0.5, 0, Math.floor(partLength(parts[eye.part]) * 100) / 100) }));
+    .map((eye) => ({ part: eye.part, at: number(eye.at, 0.5, 0, floorTo(partLength(parts[eye.part]))) }));
+  let room = MOST_EYES - eyes.length;
+  const branches = (Array.isArray(raw?.branches) ? raw.branches : [])
+    .filter((branch) => onPart(branch?.part) && parts[branch.part].type === 'straight')
+    .slice(0, MOST_BRANCHES)
+    .map((branch) => {
+      const angle = number(branch.angle, 45, 15, 90);
+      const length = number(branch.length, 3, shortestBranch(angle), 20);
+      const own = (Array.isArray(branch.eyes) ? branch.eyes : []).slice(0, room)
+        .map((eye) => ({ at: number(eye.at, eyePlace(length, angle), 0, length) }));
+      room -= own.length;
+      const half = floorTo(parts[branch.part].length / 2);
+      return {
+        part: branch.part,
+        at: number(branch.at, half, 0.5, floorTo(parts[branch.part].length)),    // where it joins
+        angle,
+        side: branch.side === 'right' ? 'right' : 'left',    // the side it comes from, seen along the line
+        length,
+        speed: number(branch.speed, 0.5, 0.05, 2),
+        every: number(branch.every, 5, 1, 60),
+        eyes: own,
+      };
+    });
   const end = ['exit', 'stop', 'pick'].includes(raw?.end) ? raw.end : 'stop';
   const every = number(raw?.supply?.every, 3, 1, 60);
-  return { parts, eyes, end, supply: { every, perBatch: Infinity, pause: 0 } };
+  return { parts, eyes, branches, end, supply: { every, perBatch: Infinity, pause: 0 } };
 }
 
 // the starting list made from the U line sample
@@ -55,6 +87,39 @@ export function overlaps(layout) {
     }
   }
   return false;
+}
+
+// Does a branch lie over the line or over another branch, away from its own join? From the machine.
+export function branchOverlaps(world) {
+  const near = (a, b, apart) => Math.hypot(a.x - b.x, a.z - b.z) < apart;
+  const line = [];
+  for (let s = 0; s <= world.end; s += 0.2) line.push(poseOnPath(world.path, s));
+  const ways = world.branches.map((branch) => {
+    const join = poseOnPath(world.path, branch.joinS);
+    const own = [];      // up to where its middle reaches the side of the line belt
+    const apart = [];    // the part that is clear of the straight it joins
+    for (let s = 0; s <= branch.handOver; s += 0.2) {
+      const pose = poseOnPath(branch.path, s);
+      own.push(pose);
+      const beside = Math.abs((pose.z - join.z) * Math.cos(join.angle) - (pose.x - join.x) * Math.sin(join.angle));
+      if (beside >= 1.06) apart.push(pose);
+    }
+    return { own, apart };
+  });
+  return ways.some((way, k) => way.apart.some((a) => line.some((b) => near(a, b, 1.04)))
+    || ways.slice(k + 1).some((other) => way.own.some((a) => other.own.some((b) => near(a, b, 0.98)))));
+}
+
+// The photo eyes of branches whose beam a box on the line can cut: the numbers of those eyes.
+// Judged by the machine's own beam check, with a box at every place of the line.
+export function eyesSeeingLine(world) {
+  return world.sensors.filter((sensor) => {
+    if (sensor.branch === undefined) return false;
+    for (let s = 0.3; s <= world.end; s += 0.05) {
+      if (boxCutsBeam(sensor.path, { s, size: 0.6 }, sensor.at, world.path)) return true;
+    }
+    return false;
+  }).map((sensor) => sensor.id);
 }
 
 export const partName = (part) => (part.type === 'curve' ? (part.side === 'left' ? '左弯' : '右弯') : '直线');
@@ -103,11 +168,11 @@ function button(text, onClick) {
   return out;
 }
 
-// panel: where the settings go. onChange(layout, selected, world) rebuilds the picture and
-// returns the machine built from the list (used for the numbers of the photo eyes).
+// panel: where the settings go. onChange(layout, motorIndex) rebuilds the picture with that motor
+// marked and returns the machine built from the list (used for the numbers of the photo eyes).
 export function createBuilder({ panel, onChange }) {
   let layout = load();
-  let selected = layout.parts.length - 1;
+  let selected = { part: layout.parts.length - 1, branch: null };    // a branch is chosen when branch is a number
   const earlier = [];    // for undo
   let folded = window.innerHeight < 640;    // a low screen starts with the settings folded away
 
@@ -123,48 +188,165 @@ export function createBuilder({ panel, onChange }) {
     try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch { /* private window: not kept */ }
   }
 
+  // keeps the choice on something that exists
+  function chosen(wanted) {
+    const branch = wanted.branch !== null && wanted.branch < layout.branches.length ? Math.max(0, wanted.branch) : null;
+    return { part: Math.min(Math.max(0, wanted.part), layout.parts.length - 1), branch };
+  }
+
   function change(next, nextSelected = selected) {
     earlier.push(JSON.stringify(layout));
     if (earlier.length > 80) earlier.shift();
     layout = tidy(next);
-    selected = Math.min(Math.max(0, nextSelected), layout.parts.length - 1);
+    selected = chosen(nextSelected);
     keep();
     show();
   }
 
-  const copy = () => ({ parts: layout.parts.map((p) => ({ ...p })), eyes: layout.eyes.map((e) => ({ ...e })), end: layout.end, supply: { ...layout.supply } });
+  const copy = () => ({
+    parts: layout.parts.map((p) => ({ ...p })),
+    eyes: layout.eyes.map((e) => ({ ...e })),
+    branches: layout.branches.map((b) => ({ ...b, eyes: b.eyes.map((e) => ({ ...e })) })),
+    end: layout.end,
+    supply: { ...layout.supply },
+  });
 
   function add(part) {
     if (layout.parts.length >= MOST_PARTS) return false;
     const next = copy();
     next.parts.push(part);
-    change(next, next.parts.length - 1);
+    change(next, { part: next.parts.length - 1, branch: null });
     return true;
   }
 
+  // a new photo eye goes on what is chosen: a part of the line, or a branch
   function addEye() {
-    if (layout.eyes.length >= MOST_EYES) return false;
+    if (eyeCount(layout) >= MOST_EYES) return false;
     const next = copy();
-    next.eyes.push({ part: selected, at: Math.round((partLength(layout.parts[selected]) / 2) * 100) / 100 });
+    if (selected.branch === null) {
+      next.eyes.push({ part: selected.part, at: Math.round((partLength(layout.parts[selected.part]) / 2) * 100) / 100 });
+    } else {
+      const branch = next.branches[selected.branch];
+      branch.eyes.push({ at: Math.round((branch.length / 2) * 100) / 100 });
+    }
     change(next);
+    return true;
+  }
+
+  function addBranch() {
+    if (layout.branches.length >= MOST_BRANCHES) return false;
+    const next = copy();
+    const length = Math.max(3, shortestBranch(45) + 1.5);
+    next.branches.push({
+      part: selected.part,
+      at: Math.round((partLength(layout.parts[selected.part]) / 2) * 100) / 100,
+      angle: 45,
+      side: next.branches.at(-1)?.side === 'right' ? 'left' : 'right',    // the other side than the last one
+      length,
+      speed: 0.5,
+      every: 5,
+      eyes: eyeCount(layout) < MOST_EYES ? [{ at: eyePlace(length, 45) }] : [],
+    });
+    change(next, { part: selected.part, branch: next.branches.length - 1 });
     return true;
   }
 
   function removePart() {
     if (layout.parts.length < 2) return;
+    const gone = selected.part;
+    const moved = (item) => ({ ...item, part: item.part > gone ? item.part - 1 : item.part });
     const next = copy();
-    next.parts.splice(selected, 1);
-    next.eyes = next.eyes.filter((eye) => eye.part !== selected).map((eye) => ({ ...eye, part: eye.part > selected ? eye.part - 1 : eye.part }));
-    change(next, selected - 1);
+    next.parts.splice(gone, 1);
+    next.eyes = next.eyes.filter((eye) => eye.part !== gone).map(moved);
+    next.branches = next.branches.filter((branch) => branch.part !== gone).map(moved);
+    change(next, { part: gone - 1, branch: null });
+  }
+
+  function removeBranch() {
+    const next = copy();
+    const [gone] = next.branches.splice(selected.branch, 1);
+    change(next, { part: gone.part, branch: null });
   }
 
   function undo() {
     if (!earlier.length) return false;
     layout = tidy(JSON.parse(earlier.pop()));
-    selected = Math.min(selected, layout.parts.length - 1);
+    selected = chosen(selected);
     keep();
     show();
     return true;
+  }
+
+  const motorOfBranch = (k) => `M${layout.parts.length + k + 1}`;
+
+  // one line per photo eye, with the number it has in the variable table
+  function eyeRow(name, from, at, onValue, onRemove) {
+    const field = numberField(at, 0.1, onValue);
+    const line = row(`${name} 离${from}起点（米）`, field);
+    line.append(button('删', onRemove));
+    return line;
+  }
+
+  function partSettings(world) {
+    const index = selected.part;
+    const part = layout.parts[index];
+    const set = (field) => (value) => { const next = copy(); next.parts[index][field] = value; change(next); };
+    const out = [element('h2', `选中：第 ${index + 1} 段（${partName(part)}，电机 M${index + 1}）`)];
+    if (part.type === 'curve') {
+      out.push(
+        row('角度（度）', numberField(part.angle, 5, set('angle'))),
+        row('半径（米）', numberField(part.radius, 0.1, set('radius'))),
+        row('往哪边转', choice([['left', '左转'], ['right', '右转']], part.side, set('side'))),
+      );
+    } else {
+      out.push(row('长度（米）', numberField(part.length, 0.1, set('length'))));
+    }
+    out.push(row('速度（米/秒）', numberField(part.speed, 0.05, set('speed'))));
+
+    layout.eyes.map((eye, i) => ({ eye, i })).filter(({ eye }) => eye.part === index).forEach(({ eye, i }) => {
+      const at = world.parts[eye.part].from + eye.at;
+      const name = world.sensors.find((sensor) => !sensor.path && Math.abs(sensor.at - at) < 1e-9)?.id ?? '光电';
+      out.push(eyeRow(name, '这段', eye.at,
+        (value) => { const next = copy(); next.eyes[i].at = value; change(next); },
+        () => { const next = copy(); next.eyes.splice(i, 1); change(next); }));
+    });
+    const actions = element('div', undefined, 'templates');
+    if (part.type === 'straight') {
+      const join = button('＋汇入支线', () => addBranch());
+      join.disabled = layout.branches.length >= MOST_BRANCHES;
+      actions.append(join);
+    }
+    const remove = button('删除这一段', removePart);
+    remove.disabled = layout.parts.length < 2;
+    actions.append(remove);
+    out.push(actions);
+    return out;
+  }
+
+  function branchSettings(world) {
+    const k = selected.branch;
+    const branch = layout.branches[k];
+    const set = (field) => (value) => { const next = copy(); next.branches[k][field] = value; change(next); };
+    const out = [
+      element('h2', `选中：支线 ${k + 1}（电机 ${motorOfBranch(k)}），汇到第 ${branch.part + 1} 段`),
+      row('汇入角度（15 到 90 度）', numberField(branch.angle, 5, set('angle'))),
+      row('从哪边来（顺着主线看）', choice([['left', '左边'], ['right', '右边']], branch.side, set('side'))),
+      row('汇入点离这段起点（米）', numberField(branch.at, 0.1, set('at'))),
+      row(`支线长度（米，最短 ${shortestBranch(branch.angle)}）`, numberField(branch.length, 0.1, set('length'))),
+      row('速度（米/秒）', numberField(branch.speed, 0.05, set('speed'))),
+      row('几秒来一个箱子', numberField(branch.every, 0.5, set('every'))),
+    ];
+    // photo eyes of a branch are numbered after those of the line, in the order they are listed
+    const names = world.sensors.filter((sensor) => sensor.branch === k).map((sensor) => sensor.id);
+    branch.eyes.forEach((eye, i) => {
+      out.push(eyeRow(names[i] ?? '光电', '支线', eye.at,
+        (value) => { const next = copy(); next.branches[k].eyes[i].at = value; change(next); },
+        () => { const next = copy(); next.branches[k].eyes.splice(i, 1); change(next); }));
+    });
+    const actions = element('div', undefined, 'templates');
+    actions.append(button('删除这条支线', removeBranch));
+    out.push(actions);
+    return out;
   }
 
   function draw(world) {
@@ -172,67 +354,48 @@ export function createBuilder({ panel, onChange }) {
     panel.textContent = '';
     const head = element('div', undefined, 'builderHead');
     const total = layout.parts.reduce((sum, part) => sum + partLength(part), 0);
-    head.append(element('b', `共 ${layout.parts.length} 段 · 全长 ${total.toFixed(1)} 米`),
+    const branchNote = layout.branches.length ? ` · 支线 ${layout.branches.length}` : '';
+    head.append(element('b', `${layout.parts.length} 段 · ${total.toFixed(1)} 米${branchNote}`),
       button(folded ? '展开设置' : '收起', () => { folded = !folded; show(); }));    // the picture makes room again
     panel.append(head);
     panel.classList.toggle('folded', folded);
     if (overlaps(layout)) panel.append(element('div', '注意：有两段输送机叠在一起了。', 'warn'));
+    if (branchOverlaps(world)) panel.append(element('div', '注意：有支线和别的输送机叠在一起了。', 'warn'));
+    const wide = eyesSeeingLine(world);
+    if (wide.length) panel.append(element('div', `注意：${wide.join('、')} 的光束照到主线上，主线的箱子也会挡住它。把它往支线起点挪。`, 'warn'));
     if (folded) return;
 
     const chips = element('div', undefined, 'chips');
+    const chip = (text, isChosen, pick) => {
+      const out = button(text, () => { pick(); show(); });
+      if (isChosen) out.className = 'open';
+      chips.append(out);
+    };
     layout.parts.forEach((part, i) => {
-      const chip = button(`${i + 1} ${partName(part)}`, () => { selected = i; show(); });
-      if (i === selected) chip.className = 'open';
-      chips.append(chip);
+      chip(`${i + 1} ${partName(part)}`, selected.branch === null && i === selected.part, () => { selected = { part: i, branch: null }; });
     });
-    panel.append(chips);
-
-    const part = layout.parts[selected];
-    const set = (field) => (value) => { const next = copy(); next.parts[selected][field] = value; change(next); };
-    panel.append(element('h2', `选中：第 ${selected + 1} 段（${partName(part)}，电机 M${selected + 1}）`));
-    if (part.type === 'curve') {
-      panel.append(
-        row('角度（度）', numberField(part.angle, 5, set('angle'))),
-        row('半径（米）', numberField(part.radius, 0.1, set('radius'))),
-        row('往哪边转', choice([['left', '左转'], ['right', '右转']], part.side, set('side'))),
-      );
-    } else {
-      panel.append(row('长度（米）', numberField(part.length, 0.1, set('length'))));
-    }
-    panel.append(row('速度（米/秒）', numberField(part.speed, 0.05, set('speed'))));
-
-    // photo eyes on this part, with the numbers they have in the variable table
-    const here = layout.eyes.map((eye, i) => ({ eye, i })).filter(({ eye }) => eye.part === selected);
-    for (const { eye, i } of here) {
-      const at = world.conveyors[eye.part].from + eye.at;
-      const name = world.sensors.find((sensor) => Math.abs(sensor.at - at) < 1e-9)?.id ?? '光电';
-      const field = numberField(eye.at, 0.1, (value) => { const next = copy(); next.eyes[i].at = value; change(next); });
-      const remove = button('删', () => { const next = copy(); next.eyes.splice(i, 1); change(next); });
-      const line = row(`${name} 离这段起点（米）`, field);
-      line.append(remove);
-      panel.append(line);
-    }
-    const removeButton = button('删除这一段', removePart);
-    removeButton.disabled = layout.parts.length < 2;
-    panel.append(removeButton);
+    layout.branches.forEach((branch, k) => {
+      chip(`支线 ${k + 1}`, k === selected.branch, () => { selected = { part: branch.part, branch: k }; });
+    });
+    panel.append(chips, ...(selected.branch === null ? partSettings(world) : branchSettings(world)));
 
     panel.append(element('h2', '整条线'));
     panel.append(
       row('末端', choice([['stop', '挡板（箱子排队）'], ['exit', '出口（箱子离开）'], ['pick', '取货位']], layout.end,
         (value) => { const next = copy(); next.end = value; change(next); })),
-      row('几秒来一个箱子', numberField(layout.supply.every, 0.5, (value) => { const next = copy(); next.supply.every = value; change(next); })),
+      row('主线几秒来一个箱子', numberField(layout.supply.every, 0.5, (value) => { const next = copy(); next.supply.every = value; change(next); })),
     );
     const templates = element('div', undefined, 'templates');
     templates.append(
-      button('换成 U 形线', () => change(fromULine(), 2)),
-      button('清空重搭', () => change(STARTER, 0)),
+      button('换成 U 形线', () => change(fromULine(), { part: 2, branch: null })),
+      button('清空重搭', () => change(STARTER, { part: 0, branch: null })),
     );
-    panel.append(templates, element('div', '搭好的线保存在这个浏览器里。换错了点“撤销”。汇入和分流还在做。', 'note'));
+    panel.append(templates, element('div', '选中一段直线，可以加汇入支线。现在支线不会让路，撞到的箱子变红。分流还在做。搭好的线保存在这个浏览器里，改错了点“撤销”。', 'note'));
     panel.scrollTop = scroll;
   }
 
   function show() {
-    const world = onChange(layout, selected);
+    const world = onChange(layout, selected.branch === null ? selected.part : layout.parts.length + selected.branch);
     draw(world);
   }
 

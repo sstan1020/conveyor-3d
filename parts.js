@@ -1,6 +1,7 @@
 // The parts catalogue (组件库): every part the simulator has, each with a picture.
 // A picture is a small scene built and drawn by the same code as the simulation, then photographed,
 // so it always looks like the real thing. The pictures are made when the list is first opened.
+import { createWorld } from 'app/sim';
 import { createView } from 'app/view';
 
 // ----- small scenes for the pictures -----
@@ -30,23 +31,20 @@ function curveScene() {
   return scene({ path, conveyors: [{ id: 'M2', from: 0, to: (1.6 * Math.PI) / 2, plateSide: 1 }], boxes: [{ s: 1.25 }] });
 }
 
+// built by the machine itself, like a branch in 自己搭
 function joinScene() {
-  const main = { start: { x: -1.3, z: 0, angle: 0 }, pieces: [{ length: 2.7 }] };
-  const side = {
-    start: { x: -0.4, z: -1.5, angle: Math.PI / 2 },
-    pieces: [{ length: 1.3 }, { radius: 0.2, turn: -90 }, { length: 1.6 }],
-  };
-  const beltEnd = 1.0;
-  const middle = 1.3 + (0.2 * Math.PI) / 2;
-  return scene({
-    path: main,
-    conveyors: [
-      { id: 'M0', path: main, from: 0, to: 2.7, plateSide: 1, openings: [{ side: -1, from: 0.4, to: 1.4 }] },
-      { id: 'M1', path: side, from: 0, to: beltEnd, plateAtStart: true },
-      { id: 'M1-bend', motor: 'M0', path: side, from: beltEnd, to: middle, lineOnly: true },
-    ],
-    boxes: [{ s: 1.3, path: side, width: 0.4 }],
+  const world = createWorld({
+    start: { x: -1.8, z: 0, angle: 0 },
+    parts: [{ type: 'straight', length: 3.6 }],
+    eyes: [],
+    end: 'exit',
+    branches: [{ part: 0, at: 2.1, angle: 45, side: 'left', length: 1.9, every: 5, eyes: [{ at: 1.5 }] }],
   });
+  const way = world.branches[0].path;
+  world.boxes = [{ id: 1, s: 1.5, prevS: 1.5, size: BOX, path: way, branch: 0 }, { id: 2, s: 0.45, prevS: 0.45, size: BOX }];
+  world.io.inputs.B1 = true;
+  for (const id of world.motors) world.io.outputs[`${id}_Run`] = true;
+  return Object.assign(world, { bottomStrip: 0, stopPlate: false });
 }
 
 // ----- the list -----
@@ -60,8 +58,8 @@ const PARTS = [
     text: '皮带带着箱子直走。长度可以不同。', scene: () => line(3.2, { boxes: [{ s: 1.2 }] }) },
   { group: '看得见的设备', name: '弯道输送机', used: [U, B], vars: 'M2_Run 开停 · M2_Speed 速度',
     text: '箱子沿中间的黄线转弯。U 形线里是半径 1.6 米、转 180 度；“自己搭”里半径、角度、左右都能改。', scene: curveScene },
-  { group: '看得见的设备', name: '支线汇入口', used: [M], vars: '支线 M1_Run · 主线 M0_Run',
-    text: '支线从旁边并进主线。控制不对时箱子会相撞，机器按真实外形计数。', scene: joinScene },
+  { group: '看得见的设备', name: '汇入支线', used: [M, B], vars: '支线有自己的电机、光电和编码器',
+    text: '支线从左边或右边并进主线。“自己搭”里角度 15 到 90 度、长度、汇入位置都能改。控制不对时箱子会相撞，机器按真实外形计数。', scene: joinScene },
   { group: '看得见的设备', name: '光电开关', used: [U, M, B], vars: 'B1：挡住时为开',
     text: '没挡住时光束是红色（如图），被箱子挡住时变绿色。',
     scene: () => line(2.6, { sensors: [{ id: 'B1', at: 1.65 }], boxes: [{ s: 0.6 }] }) },

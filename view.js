@@ -429,24 +429,30 @@ function buildConveyor(sharedPath, conveyor) {
   }
   const from = conveyor.from + 0.012;    // a thin joint shows where one motor ends
   const to = conveyor.to - 0.012;
+  // a belt that ends over another one is drawn a hair lower, so the two surfaces do not flicker
+  const top = BELT_TOP - (conveyor.lower ?? 0);
 
-  model.add(barAlongPath(path, from, to, 0, BELT_WIDTH, BELT_TOP - 0.1, BELT_TOP, 0x333a44));    // belt
+  model.add(barAlongPath(path, from, to, 0, BELT_WIDTH, top - 0.1, top, 0x333a44));    // belt
   // the path line in the middle of the belt: the centre of every box follows it
-  const line = barAlongPath(path, from, to, 0, PATH_LINE_WIDTH, BELT_TOP, BELT_TOP + 0.004, PATH_LINE);
+  const line = barAlongPath(path, from, to, 0, PATH_LINE_WIDTH, top, top + 0.004, PATH_LINE);
   line.castShadow = false;
   line.material = new THREE.MeshBasicMaterial({ color: PATH_LINE, side: THREE.DoubleSide });    // same bright colour everywhere
   model.add(line);
-  const frameBar = barAlongPath(path, from, to, 0, BELT_WIDTH + 0.08, BELT_TOP - 0.26, BELT_TOP - 0.1, RUNNING);
+  const frameBar = barAlongPath(path, from, to, 0, BELT_WIDTH + 0.08, top - 0.26, top - 0.1, RUNNING);
   model.add(frameBar);
   for (const side of [-1, 1]) {
-    // a side rail is left open where another belt joins this one
+    // a belt that comes in at an angle: each of its rails ends where it meets the line
+    const railEnd = Math.min(to, conveyor.railTo?.[side] ?? to);
+    // a side rail is left open where another belt joins this one; an opening can reach over
+    // the end of this motor, or lie on another one
     const openings = (conveyor.openings ?? []).filter((gap) => gap.side === side).sort((a, b) => a.from - b.from);
     let start = from;
-    for (const gap of [...openings, { from: to, to }]) {
-      if (gap.from > start) {
-        model.add(barAlongPath(path, start, gap.from, side * (BELT_WIDTH / 2 + 0.03), 0.06, BELT_TOP - 0.04, BELT_TOP + 0.08, 0xdde3ea));
+    for (const gap of [...openings, { from: railEnd, to: railEnd }]) {
+      const upTo = Math.min(gap.from, railEnd);
+      if (upTo > start) {
+        model.add(barAlongPath(path, start, upTo, side * (BELT_WIDTH / 2 + 0.03), 0.06, top - 0.04, top + 0.08, 0xdde3ea));
       }
-      start = gap.to;
+      start = Math.max(start, gap.to);
     }
   }
 
