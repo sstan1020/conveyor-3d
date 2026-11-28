@@ -94,6 +94,21 @@
     .table:not([hidden]) ~ .install { display: none; }    /* an open list covers the same place */
     .refresh.newer { background: #e8710a; color: #fff; }    /* a newer version is waiting (steady, no blinking) */
     .refresh.second { top: calc(64px + env(safe-area-inset-top, 0px)); padding: 0 3px; font-size: 13px; }
+    .refresh.third { top: calc(116px + env(safe-area-inset-top, 0px)); padding: 0 3px; font-size: 13px; }
+    @media (min-width: 700px) {    /* a wide screen has room beside the refresh button */
+      .refresh.third { top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(68px + env(safe-area-inset-right, 0px)); }
+    }
+    .refresh.playing { background: #1d2733; color: #fff; }
+    #musicPanel { padding-top: 10px; }
+    #musicPanel button { min-height: 40px; min-width: 0; font-size: 14px; }
+    .switches { display: flex; gap: 6px; margin: 6px 0; }
+    .switches button { flex: 1; }
+    .switches select { flex: 1.4; min-height: 40px; font: inherit; font-size: 14px; border: 1px solid #c3cdd9; border-radius: 9px;
+                       background: #fff; color: inherit; }
+    .volume { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+    .volume input { flex: 1; min-height: 34px; }
+    .songs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    #musicPanel .note { margin-top: 8px; font-size: 12px; line-height: 1.5; color: #5d6b7d; }
     /* the parts catalogue covers the whole screen */
     .parts { position: fixed; z-index: 10; inset: 0; overflow-y: auto; background: #eef2f7; box-sizing: border-box;
              padding: 0 calc(12px + env(safe-area-inset-right, 0px)) 24px calc(12px + env(safe-area-inset-left, 0px)); }
@@ -137,10 +152,11 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=16", "app/logic": "./logic.js?v=16", "app/view": "./view.js?v=16",
-                   "app/scl": "./scl.js?v=16", "app/wiring": "./wiring.js?v=16", "app/panel": "./panel.js?v=16",
-                   "app/merge-sim": "./merge_sim.js?v=16", "app/merge-logic": "./merge_logic.js?v=16",
-                   "app/builder": "./builder.js?v=16", "app/build-logic": "./build_logic.js?v=16" } }
+    { "imports": { "app/sim": "./sim.js?v=17", "app/logic": "./logic.js?v=17", "app/view": "./view.js?v=17",
+                   "app/scl": "./scl.js?v=17", "app/wiring": "./wiring.js?v=17", "app/panel": "./panel.js?v=17",
+                   "app/merge-sim": "./merge_sim.js?v=17", "app/merge-logic": "./merge_logic.js?v=17",
+                   "app/builder": "./builder.js?v=17", "app/build-logic": "./build_logic.js?v=17",
+                   "app/music": "./music.js?v=17" } }
   </script>
 </head>
 <body>
@@ -156,13 +172,15 @@
     <div id="programName" class="hint">程序：演示逻辑</div>
     <div id="about" class="hint" hidden></div>
     <div id="legend" class="hint legend" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 16</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 17</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
   <button id="openParts" class="refresh second" title="看看有哪些组件">组件库</button>
+  <button id="openMusic" class="refresh third" title="背景音乐和音效">音乐</button>
   <div id="table" class="table" hidden></div>
   <div id="scl" class="table" hidden></div>
+  <div id="musicPanel" class="table" hidden></div>
   <div id="builder" class="builder" hidden></div>
   <div id="install" class="install" hidden>
     <span id="installText"></span>
@@ -198,12 +216,13 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=16"></script>
+  <script type="module" src="./main.js?v=17"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=16"></script>
-  <script type="module" src="./update.js?v=16"></script>
-  <script type="module" src="./parts.js?v=16"></script>
-  <script type="module" src="./install.js?v=16"></script>
+  <script type="module" src="./share.js?v=17"></script>
+  <script type="module" src="./update.js?v=17"></script>
+  <script type="module" src="./parts.js?v=17"></script>
+  <script type="module" src="./sound.js?v=17"></script>
+  <script type="module" src="./install.js?v=17"></script>
 </body>
 </html>

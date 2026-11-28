@@ -181,7 +181,7 @@ if (sample.scl) {
 }
 
 // one panel at a time
-const panels = [['toggleTable', table], ['toggleScl', scl]];
+const panels = [['toggleTable', table], ['toggleScl', scl], ['openMusic', document.getElementById('musicPanel')]];
 for (const [id, own] of panels) {
   document.getElementById(id).addEventListener('click', () => {
     const open = own.hidden;
@@ -239,7 +239,11 @@ if (builder) {
     requestAnimationFrame(() => { makeRoom(); view.refit(); });
     return next;
   };
-  const refuse = (ok, why) => { if (!ok) dispatchEvent(new CustomEvent('sim3d-say', { detail: { text: why, seconds: 3 } })); };
+  const refuse = (ok, why) => {
+    if (ok) return;
+    dispatchEvent(new CustomEvent('sim3d-say', { detail: { text: why, seconds: 3 } }));
+    dispatchEvent(new Event('sim3d-warn'));
+  };
   document.getElementById('addStraight').addEventListener('click', () => refuse(builder.addStraight(), '最多 30 段'));
   document.getElementById('addCurve').addEventListener('click', () => refuse(builder.addCurve(), '最多 30 段'));
   document.getElementById('addEye').addEventListener('click', () => refuse(builder.addEye(), '最多 12 个光电'));
@@ -321,6 +325,8 @@ function frame(now) {
   world.marks = sample.frames && showFrames ? sample.frames(world, programScan, due / SCAN) : [];
   view.draw(world, editing ? 1 : due / SCAN);
   showNumbers();
+  // sound.js listens and makes the effects of the line
+  dispatchEvent(new CustomEvent('sim3d-frame', { detail: { world, booked: programScan.booked?.().places } }));
   requestAnimationFrame(frame);
 }
 
