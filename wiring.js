@@ -2,7 +2,12 @@
 // Every scan: block inputs are filled, the block runs once, its wired outputs drive the machine.
 // Every machine output that is not wired stays with the demo logic.
 
-const kindOf = (value) => (typeof value === 'boolean' ? 'bool' : typeof value === 'bigint' ? 'int' : typeof value === 'number' ? 'real' : null);
+const kindOf = (value) => (typeof value === 'boolean' ? 'bool' : typeof value === 'bigint' ? 'int' : typeof value === 'number' ? 'real'
+  : typeof value === 'string' ? 'string' : null);
+
+// a text place takes a text signal only, the others take numbers and on/off signals only
+export const accepts = (place, signal) => (typeof signal === 'string') === (place.kind === 'string');
+const signalOf = (table, name) => (name in table.inputs ? table.inputs[name] : table.outputs[name]);
 
 // walks a value and its declared type together, to keep the names as written in the file
 function collect(value, type, key, label, section, out) {
@@ -33,7 +38,7 @@ export function blockPlaces(program) {
 }
 
 // which kind of block output may drive a machine output
-export const fits = (machineName, place) => (machineName.endsWith('_Speed') ? place.kind !== 'bool' : place.kind === 'bool');
+export const fits = (machineName, place) => (machineName.endsWith('_Speed') ? place.kind === 'int' || place.kind === 'real' : place.kind === 'bool');
 
 const plain = (label) => label.toLowerCase().replace(/^(i|o|q)_/, '');
 
@@ -42,7 +47,7 @@ export function autoWiring(places, table) {
   const signals = [...Object.keys(table.inputs), ...Object.keys(table.outputs)];
   const wiring = { inputs: {}, outputs: {} };
   for (const place of places.inputs) {
-    const signal = signals.find((name) => name.toLowerCase() === plain(place.label));
+    const signal = signals.find((name) => name.toLowerCase() === plain(place.label) && accepts(place, signalOf(table, name)));
     if (signal) wiring.inputs[place.path] = { from: signal, not: false };
   }
   for (const machineName of Object.keys(table.outputs)) {
@@ -57,7 +62,8 @@ export function cleanWiring(wiring, places, table) {
   const known = new Set([...Object.keys(table.inputs), ...Object.keys(table.outputs)]);
   const out = { inputs: {}, outputs: {} };
   for (const [path, source] of Object.entries(wiring.inputs ?? {})) {
-    if (places.inputs.some((p) => p.path === path) && (source.from === undefined || known.has(source.from))) out.inputs[path] = source;
+    const place = places.inputs.find((p) => p.path === path);
+    if (place && (source.from === undefined || (known.has(source.from) && accepts(place, signalOf(table, source.from))))) out.inputs[path] = source;
   }
   for (const [machineName, path] of Object.entries(wiring.outputs ?? {})) {
     const place = places.outputs.find((p) => p.path === path);
@@ -73,6 +79,7 @@ function holder(instance, keys) {
 }
 
 function convert(value, kind) {
+  if (kind === 'string') return String(value ?? '');
   if (kind === 'bool') return typeof value === 'boolean' ? value : Number(value) !== 0;
   if (kind === 'int') return BigInt(Math.trunc(Number(value) || 0));
   return Number(value) || 0;

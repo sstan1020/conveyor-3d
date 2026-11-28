@@ -1,9 +1,9 @@
 // The SCL panel on screen: load a file, join the block to the variable table, switch programs.
 // The file is read inside this browser only. Nothing is sent anywhere and the file text is not kept.
 import { FbProgram } from 'app/scl';
-import { blockPlaces, autoWiring, cleanWiring, createSclScan, fits } from 'app/wiring';
+import { blockPlaces, autoWiring, cleanWiring, createSclScan, fits, accepts } from 'app/wiring';
 
-const EXAMPLE = './demo/FB_Demo_Line.scl?v=20';
+const EXAMPLE = './demo/FB_Demo_Line.scl?v=21';
 
 function element(tag, text, className) {
   const out = document.createElement(tag);
@@ -24,8 +24,9 @@ function chooser(options, selected, onChange) {
   return select;
 }
 
-// table = the variable table of the machine; useDemo() and useBlock(scan, name) switch the program
-export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock }) {
+// table() = the variable table of the machine of the moment; useDemo() and useBlock(scan, name)
+// switch the program; example: whether the example block fits this machine
+export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock, example: hasExample = true }) {
   let program = null;
   let places = null;
   let wiring = null;
@@ -41,6 +42,7 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock }
   const example = element('button', '载入示例');
   const back = element('button', '换回演示逻辑');
   back.hidden = true;
+  example.hidden = !hasExample;
   actions.append(choose, example, back, fileInput);
   const privacy = element('div', '文件只在你自己的浏览器里读取和运行，不会上传。', 'note');
   const message = element('div', undefined, 'error');
@@ -83,10 +85,12 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock }
   function draw() {
     editor.textContent = '';
     if (!program) return;
-    const signals = [...Object.keys(table.inputs), ...Object.keys(table.outputs)];
+    const io = table();
+    const signals = [...Object.keys(io.inputs), ...Object.keys(io.outputs)];
+    const valueOf = (name) => (name in io.inputs ? io.inputs[name] : io.outputs[name]);
 
     editor.append(element('h2', '机器的输出 ← 由谁控制'));
-    for (const machineName of Object.keys(table.outputs)) {
+    for (const machineName of Object.keys(io.outputs)) {
       const options = [['', '演示逻辑'], ...places.outputs.filter((p) => fits(machineName, p)).map((p) => [p.path, `FB: ${p.label}`])];
       const row = element('label', undefined, 'wire');
       row.append(element('code', machineName), chooser(options, wiring.outputs[machineName] ?? '', (path) => {
@@ -101,7 +105,7 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock }
     for (const place of places.inputs) {
       const source = wiring.inputs[place.path];
       const row = element('div', undefined, 'wire');
-      const options = [['', '固定值'], ...signals.map((name) => [name, name])];
+      const options = [['', '固定值'], ...signals.filter((name) => accepts(place, valueOf(name))).map((name) => [name, name])];
       row.append(element('code', place.label), chooser(options, source?.from ?? '', (from) => {
         if (from) wiring.inputs[place.path] = { from, not: false };
         else delete wiring.inputs[place.path];
@@ -125,6 +129,11 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock }
           field.checked = Boolean(value);
           field.addEventListener('change', () => { wiring.inputs[place.path] = { value: field.checked }; wiringChanged(); });
           extra.append(field, '开');
+        } else if (place.kind === 'string') {
+          field.type = 'text';
+          field.value = value;
+          field.addEventListener('change', () => { wiring.inputs[place.path] = { value: field.value }; wiringChanged(); });
+          extra.append(field);
         } else {
           field.type = 'number';
           field.value = value;
@@ -160,7 +169,7 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock }
     program = next;
     places = nextPlaces;
     const saved = recall();
-    wiring = saved ? cleanWiring(saved, places, table) : autoWiring(places, table);
+    wiring = saved ? cleanWiring(saved, places, table()) : autoWiring(places, table());
     start();
     draw();
   }
@@ -196,8 +205,26 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock }
     draw();
   });
 
+  // the machine or its variables changed: keep what still fits and join new names by themselves.
+  // restart: the block starts again, as after any change of wiring (also when nothing changed)
+  function refresh(restart) {
+    if (!program) {
+      draw();
+      return false;
+    }
+    const kept = cleanWiring(wiring, places, table());
+    const fresh = autoWiring(places, table());
+    const next = { inputs: { ...fresh.inputs, ...kept.inputs }, outputs: { ...fresh.outputs, ...kept.outputs } };
+    const changed = JSON.stringify(next) !== JSON.stringify(wiring);
+    wiring = next;
+    if (changed || restart) start();
+    draw();
+    return true;
+  }
+
   return {
     chooseFile: () => fileInput.click(),
+    refresh,
     programFailed(error) {
       status.textContent = '程序出错，整条线已停。改好后重新载入，或换回演示逻辑。';
       showError(`运行出错：${error.message}`);

@@ -104,7 +104,52 @@
     @media (min-width: 700px) {    /* a wide screen has room beside the refresh button */
       .refresh.third { top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(68px + env(safe-area-inset-right, 0px)); }
     }
-    .refresh.playing { background: #1d2733; color: #fff; }
+    .refresh.fourth { top: calc(168px + env(safe-area-inset-top, 0px)); padding: 0 3px; font-size: 13px; }
+    @media (min-width: 700px) {    /* beside the parts catalogue button */
+      .refresh.fourth { top: calc(64px + env(safe-area-inset-top, 0px)); right: calc(80px + env(safe-area-inset-right, 0px)); }
+    }
+    .refresh.playing, .refresh.open { background: #1d2733; color: #fff; }
+    /* the operator panel: round buttons, switches, emergency stops and lamps */
+    .operator.table { max-height: 46vh; padding: 8px 10px 10px; }
+    @media (min-width: 900px) {    /* its own corner, so the variable table can stay open beside it */
+      .operator.table { left: calc(12px + env(safe-area-inset-left, 0px)); transform: none; width: 300px;
+                        bottom: calc(14px + env(safe-area-inset-bottom, 0px)); max-height: max(46vh, calc(100vh - 320px)); }
+    }
+    /* a phone held sideways: down the right side, under the top buttons, so the picture stays large */
+    @media (min-width: 700px) and (max-height: 499px) {
+      .operator.table { left: auto; right: calc(8px + env(safe-area-inset-right, 0px)); transform: none; width: 190px;
+                        top: calc(116px + env(safe-area-inset-top, 0px)); bottom: auto; max-height: calc(100vh - 124px); }
+    }
+    .operatorHead { display: flex; align-items: center; gap: 6px; }
+    .operatorHead b { flex: 1; font-size: 15px; }
+    .operator button { min-height: 40px; min-width: 44px; font-size: 14px; }
+    .operator button:disabled { opacity: .45; cursor: default; }
+    .devices { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; margin-top: 6px; }
+    .operator .dev { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; min-width: 0;
+                     min-height: 88px; padding: 6px 2px 4px; background: transparent; font-size: 12px; line-height: 1.3;
+                     touch-action: manipulation; -webkit-touch-callout: none; }
+    .operator .dev:active { filter: none; }
+    .operator .dev.picked { background: #fff0db; outline: 2px solid #ff9f1a; outline-offset: -2px; }
+    .dev .cap { position: relative; box-sizing: border-box; width: 44px; height: 44px; flex: none; border-radius: 50%;
+                border: 4px solid #b4bcc8; background: var(--standing); }
+    .dev .devName, .dev small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .dev small { color: #5d6b7d; font-weight: 400; font-size: 11px; }
+    .dev.button.on .cap { transform: scale(.88); background: var(--lit); }
+    .dev.button.stops .cap { box-shadow: 0 0 0 3px #ff9f1a; }    /* it holds something stopped */
+    .dev.switch .cap::after { content: ''; position: absolute; left: 50%; top: 1px; width: 6px; height: 27px; margin-left: -3px;
+                              border-radius: 3px; background: #f1efe8; transform-origin: 50% 17px; transform: rotate(-38deg); }
+    .dev.switch.on .cap::after { transform: rotate(38deg); }
+    .dev.estop .cap { border: 7px solid #ffc51f; }
+    .dev.estop.on .cap { transform: scale(.86); border-color: #b98a00; background: var(--standing); filter: brightness(.7); }
+    .dev.lamp .cap { width: 36px; height: 36px; margin: 4px 0; border-width: 3px; opacity: .42; }
+    .dev.lamp.on .cap { opacity: 1; background: var(--lit); border-color: #5d6b7d; }
+    .devSettings h2, .operator h2 { margin: 10px 0 4px; font-size: 13px; color: #5d6b7d; }
+    .operator .field { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; font-size: 13px; }
+    .operator .field span { flex: 1; }
+    .operator .field input, .operator .field select { width: 168px; min-height: 38px; box-sizing: border-box; padding: 0 6px; font: inherit;
+                      font-size: 16px; border: 1px solid #c3cdd9; border-radius: 6px; background: #fff; color: inherit; }
+    .operator .templates { margin-top: 8px; }
+    .operator .note { margin: 6px 0; font-size: 12px; line-height: 1.5; color: #5d6b7d; }
     #musicPanel { padding-top: 10px; }
     #musicPanel button { min-height: 40px; min-width: 0; font-size: 14px; }
     .switches { display: flex; gap: 6px; margin: 6px 0; }
@@ -159,11 +204,12 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=20", "app/logic": "./logic.js?v=20", "app/view": "./view.js?v=20",
-                   "app/scl": "./scl.js?v=20", "app/wiring": "./wiring.js?v=20", "app/panel": "./panel.js?v=20",
-                   "app/merge-sim": "./merge_sim.js?v=20", "app/merge-logic": "./merge_logic.js?v=20",
-                   "app/builder": "./builder.js?v=20", "app/build-logic": "./build_logic.js?v=20",
-                   "app/music": "./music.js?v=20" } }
+    { "imports": { "app/sim": "./sim.js?v=21", "app/logic": "./logic.js?v=21", "app/view": "./view.js?v=21",
+                   "app/scl": "./scl.js?v=21", "app/wiring": "./wiring.js?v=21", "app/panel": "./panel.js?v=21",
+                   "app/merge-sim": "./merge_sim.js?v=21", "app/merge-logic": "./merge_logic.js?v=21",
+                   "app/builder": "./builder.js?v=21", "app/build-logic": "./build_logic.js?v=21",
+                   "app/music": "./music.js?v=21", "app/operator": "./operator.js?v=21",
+                   "app/operator-core": "./operator_core.js?v=21" } }
   </script>
 </head>
 <body>
@@ -180,15 +226,17 @@
     <div id="about" class="hint" hidden></div>
     <div id="calib" class="calib" hidden><span id="calibText"></span><button id="calibrate">校准</button></div>
     <div id="legend" class="hint legend" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 20</div>
-    <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 21</div>
+    <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表 · P 操作台<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
   <button id="openParts" class="refresh second" title="看看有哪些组件">组件库</button>
   <button id="openMusic" class="refresh third" title="背景音乐和音效">音乐</button>
+  <button id="openOperator" class="refresh fourth" title="按钮、开关、急停和指示灯">操作台</button>
   <div id="table" class="table" hidden></div>
   <div id="scl" class="table" hidden></div>
   <div id="musicPanel" class="table" hidden></div>
+  <div id="operator" class="table operator" hidden></div>
   <div id="builder" class="builder" hidden></div>
   <div id="install" class="install" hidden>
     <span id="installText"></span>
@@ -216,7 +264,7 @@
       <h2>组件库</h2>
       <button id="partsClose">✕ 关闭</button>
     </div>
-    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。“自己搭”里能添加直线、弯道、光电、挡板、取货位和任意角度的汇入支线；分流还在做。</p>
+    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。“自己搭”里能添加直线、弯道、光电、挡板、取货位和任意角度的汇入支线；按钮和灯在操作台里添加；分流还在做。</p>
     <div id="partsList"></div>
   </div>
 
@@ -224,14 +272,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=20"></script>
+  <script type="module" src="./main.js?v=21"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=20"></script>
-  <script type="module" src="./update.js?v=20"></script>
-  <script type="module" src="./parts.js?v=20"></script>
-  <script type="module" src="./sound.js?v=20"></script>
-  <script type="module" src="./awake.js?v=20"></script>
-  <script type="module" src="./install.js?v=20"></script>
+  <script type="module" src="./share.js?v=21"></script>
+  <script type="module" src="./update.js?v=21"></script>
+  <script type="module" src="./parts.js?v=21"></script>
+  <script type="module" src="./sound.js?v=21"></script>
+  <script type="module" src="./awake.js?v=21"></script>
+  <script type="module" src="./install.js?v=21"></script>
 </body>
 </html>

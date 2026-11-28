@@ -407,7 +407,8 @@ function spaceTaken(world, way, box) {
 function stepFeeder(world, dt) {
   const { feeder } = world;
   feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
-  if (feeder.timeLeft > 0 || !world.io.outputs[`${world.parts[0].id}_Run`]) return;
+  // (supplyOff: a device of the operator panel holds the supply)
+  if (feeder.timeLeft > 0 || world.supplyOff || !world.io.outputs[`${world.parts[0].id}_Run`]) return;
   if (world.end < BOX_SIZE) return;    // a line shorter than a box takes none
 
   const s = BOX_SIZE / 2;
@@ -431,7 +432,7 @@ function stepFeeder(world, dt) {
 function stepBranchFeeder(world, branch, dt) {
   const { feeder } = branch;
   feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
-  if (feeder.timeLeft > 0 || !world.io.outputs[`${branch.id}_Run`]) return;
+  if (feeder.timeLeft > 0 || world.supplyOff || !world.io.outputs[`${branch.id}_Run`]) return;
   const index = world.branches.indexOf(branch);
   const s = BOX_SIZE / 2;
   const box = { id: world.nextBoxId, s, prevS: s, size: BOX_SIZE, path: branch.path, branch: index };

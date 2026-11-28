@@ -10,6 +10,7 @@ import { stoppedScan } from 'app/wiring';
 import { createSclPanel } from 'app/panel';
 import { createBuilder } from 'app/builder';
 import { createBuildLogic } from 'app/build-logic';
+import { createOperator } from 'app/operator';
 
 // The samples. Each has its own machine, its own demo logic and its own variable names.
 // The address says which one is shown: ...?sample=merge
@@ -21,6 +22,7 @@ const SAMPLES = {
     programName: '演示逻辑',
     about: '',
     scl: true,    // the user's own SCL block can be loaded here
+    example: true,    // the example block fits this machine
     counts: (w) => `线上 ${w.boxes.length} 个 · 已取走 ${w.picker.taken} 个`,
     names: {
       Start: '开始按钮', Stop: '停止按钮', B1: '进料段出口光电', B2: '出料段入口光电', B3: '取货位光电',
@@ -55,9 +57,10 @@ const SAMPLES = {
   // the line the user builds (builder.js); its machine is made from the list of parts
   build: {
     step: stepWorld,
-    programName: '全部电机开（还没接 SCL）',
+    programName: '演示逻辑：全部电机开',
     about: '',
-    scl: false,
+    scl: true,
+    example: false,
     counts: (w) => `线上 ${w.boxes.length} 个 · 出线 ${w.delivered + w.picker.taken} 个`
       + (w.branches.length ? ` · 撞车 ${w.collisions} 次` : ''),
     // motor n is a part of the line, or after the last part a branch
@@ -82,10 +85,17 @@ const builder = sampleName === 'build'
   ? createBuilder({ panel: builderPanel, onChange: (layout, selected) => afterEdit(layout, selected) })
   : null;
 let world = builder ? createWorld(builder.layout()) : sample.makeWorld();
+// the program that runs without an SCL block; the one for a built line goes with its list of parts
+function makeDemo() {
+  if (!builder) return sample.makeLogic();
+  const layout = builder.layout();
+  // one speed per motor: the parts of the line first, then the branches
+  return createBuildLogic([...layout.parts, ...layout.branches].map((item) => item.speed), world.picker.sensorId);
+}
 // how long each push button input stays on
 const buttonTime = Object.fromEntries(['Start', 'Stop', ...(sample.buttons ?? [])].map((name) => [name, 0]));
 let due = 0;    // time that has passed but is not yet scanned
-let programScan = sample.makeLogic?.() ?? stoppedScan;    // the demo logic, or the user's SCL block
+let programScan = makeDemo();    // the demo logic, or the user's SCL block
 let programName = sample.programName;
 let sclPanel = null;
 
@@ -95,6 +105,7 @@ function plcScan() {
     inputs[name] = buttonTime[name] > 0;
     buttonTime[name] = Math.max(0, buttonTime[name] - SCAN);
   }
+  operator.before(world, SCAN);            // the devices of the operator panel
   try {
     programScan(inputs, outputs, SCAN);    // the program: only the variable table
   } catch (error) {
@@ -103,8 +114,28 @@ function plcScan() {
     programScan(inputs, outputs, SCAN);
     sclPanel?.programFailed(error);
   }
+  operator.cut(world);                     // the directly working ones act past the program
   sample.step(world, SCAN);                // the machine: obeys the outputs, writes the sensors
+  operator.after(world);                   // which lamps are lit
 }
+
+// ----- operator panel -----
+// made before the first scan, so its variables are in the table from the start
+
+const operatorPanel = document.getElementById('operator');
+const nameOfSignal = (key) => operator.describe(key) ?? sample.nameOf?.(key, world) ?? sample.names[key] ?? key;
+let onVariables = () => {};    // set below, once the table and the SCL panel exist
+let onOperatorSize = () => {};
+const operator = createOperator({
+  panel: operatorPanel,
+  key: `sim3d-panel-${sampleName}`,
+  world: () => world,
+  nameOf: (key) => nameOfSignal(key),
+  changed: () => onVariables(),
+  resized: () => onOperatorSize(),
+  close: () => document.getElementById('openOperator').click(),
+});
+operator.attach(world);
 
 // ----- which sample -----
 // set up before the 3D picture, which needs the final height of the card
@@ -196,8 +227,10 @@ function buildTable() {
     for (const key of Object.keys(world.io[group])) {
       const row = document.createElement('div');
       row.className = 'row';
-      // only names made by this page go into this text
-      row.innerHTML = `<code>${key}</code><span>${sample.nameOf?.(key, world) ?? sample.names[key]}</span><b></b>`;
+      const parts = ['code', 'span', 'b'].map((tag) => document.createElement(tag));
+      parts[0].textContent = key;
+      parts[1].textContent = nameOfSignal(key);    // the names of panel devices are typed by the user
+      row.append(...parts);
       table.append(row);
       cells.push({ group, key, cell: row.querySelector('b') });
     }
@@ -211,25 +244,42 @@ const scl = document.getElementById('scl');
 if (sample.scl) {
   sclPanel = createSclPanel({
     panel: scl,
-    table: world.io,
-    makeDemoScan: sample.makeLogic,
+    table: () => world.io,
+    example: sample.example,
+    makeDemoScan: makeDemo,
     // data-own-program tells update.js not to reload by itself while a loaded block is running
-    useDemo: () => { programScan = sample.makeLogic(); programName = sample.programName; delete document.body.dataset.ownProgram; },
+    useDemo: () => { programScan = makeDemo(); programName = sample.programName; delete document.body.dataset.ownProgram; },
     useBlock: (scan, name) => { programScan = scan; programName = name; document.body.dataset.ownProgram = 'yes'; },
   });
 }
 
-// one panel at a time
-const panels = [['toggleTable', table], ['toggleScl', scl], ['openMusic', document.getElementById('musicPanel')]];
+// one panel at a time; on a wide screen the operator panel has its own corner and stays
+const panels = [['toggleTable', table], ['toggleScl', scl], ['openMusic', document.getElementById('musicPanel')],
+  ['openOperator', operatorPanel]];
+// beside the picture on a wide screen, and on a phone held sideways (as the page's styles say)
+const operatorBeside = () => window.innerWidth >= 900 || (window.innerWidth >= 700 && window.innerHeight < 500);
+const OPEN_KEY = `sim3d-panel-open-${sampleName}`;
+function showPanel(own, open) {
+  own.hidden = !open;
+  for (const [id, other] of panels) document.getElementById(id).classList.toggle('open', !other.hidden);
+}
 for (const [id, own] of panels) {
   document.getElementById(id).addEventListener('click', () => {
     const open = own.hidden;
-    for (const [otherId, other] of panels) {
-      other.hidden = !(open && other === own);
-      document.getElementById(otherId).classList.toggle('open', !other.hidden);
+    const operatorWasOpen = !operatorPanel.hidden;
+    for (const [, other] of panels) {
+      if (other === own) continue;
+      if (operatorBeside() && (other === operatorPanel || own === operatorPanel)) continue;
+      other.hidden = true;
     }
+    showPanel(own, open);
+    if (own === operatorPanel) {
+      try { localStorage.setItem(OPEN_KEY, open ? '1' : ''); } catch { /* not kept */ }
+    }
+    if (operatorWasOpen !== !operatorPanel.hidden) onOperatorSize();
   });
 }
+onVariables = () => { buildTable(); sclPanel?.refresh(false); };
 
 // ----- keyboard shortcuts (computer) -----
 
@@ -243,17 +293,28 @@ function showBar() {
   if (!builder) return only(['addStraight', 'addCurve', 'addEye', 'undo', 'runBuild', 'editBuild'], false);
   only(['addStraight', 'addCurve', 'addEye', 'undo', 'runBuild'], editing);
   only(['start', 'stop', 'toggleTable', 'editBuild'], !editing);
-  only(['share', 'toggleCells', 'toggleScl'], false);    // sharing a built line comes in a later step
+  only(['share', 'toggleCells'], false);    // sharing a built line comes in a later step
+  only(['toggleScl', 'openOperator'], !editing);
   builderPanel.hidden = !editing;
-  if (editing) { table.hidden = true; document.getElementById('toggleTable').classList.remove('open'); }
+  if (editing) {    // while building, the settings have the screen
+    for (const own of [table, scl, operatorPanel]) showPanel(own, false);
+  } else if (operatorWanted()) {
+    showPanel(operatorPanel, true);
+  }
   return undefined;
 }
 
-// keeps the line clear of the panel: below it on a phone, beside it on a wide screen
+// was the operator panel left open last time? (only if there is something on it)
+function operatorWanted() {
+  try { return localStorage.getItem(`sim3d-panel-open-${sampleName}`) === '1' && operator.devices().length > 0; } catch { return false; }
+}
+
+// keeps the line clear of the panels: below them on a phone, beside the settings on a wide screen
 function makeRoom() {
   const shown = !builderPanel.hidden;
   const wide = window.innerWidth >= 700;
-  world.bottomStrip = 80 + (shown && !wide ? builderPanel.offsetHeight + 8 : 0);
+  const operatorBelow = !operatorPanel.hidden && !operatorBeside() ? operatorPanel.offsetHeight + 8 : 0;
+  world.bottomStrip = 80 + (shown && !wide ? builderPanel.offsetHeight + 8 : 0) + operatorBelow;
   world.rightStrip = shown && wide && !builderPanel.classList.contains('folded') ? builderPanel.offsetWidth + 16 : 0;
   world.topStrip = shown && !wide ? card.getBoundingClientRect().bottom : undefined;    // below the card
 }
@@ -261,6 +322,8 @@ function makeRoom() {
 function use(next) {
   world = next;
   window.simWorld = world;
+  operator.attach(world);
+  operator.draw();
   showBar();
   makeRoom();
   view.setWorld(world);
@@ -289,26 +352,31 @@ if (builder) {
   document.getElementById('undo').addEventListener('click', () => refuse(builder.undo(), '没有可以撤销的修改'));
   document.getElementById('editBuild').addEventListener('click', () => builder.show());
   document.getElementById('runBuild').addEventListener('click', () => {
-    const layout = builder.layout();
     editing = false;
-    const next = createWorld(layout);
-    // one speed per motor: the parts of the line first, then the branches
-    programScan = createBuildLogic([...layout.parts, ...layout.branches].map((item) => item.speed), next.picker.sensorId);
-    programName = sample.programName;
+    const next = createWorld(builder.layout());
     due = 0;
     use(next);
+    // a loaded SCL block starts again on the new line; without one the demo logic runs it
+    if (!sclPanel.refresh(true)) {
+      programScan = makeDemo();
+      programName = sample.programName;
+    }
   });
-  window.addEventListener('resize', () => { makeRoom(); view.refit(); });
   builder.show();
 } else {
   showBar();
+  if (operatorWanted()) showPanel(operatorPanel, true);
 }
+onOperatorSize = () => { makeRoom(); view.refit(); };
+if (!operatorPanel.hidden) onOperatorSize();
+window.addEventListener('resize', () => { makeRoom(); view.refit(); });
 
 const keys = {
   Space: () => { if (!editing) buttonTime[world.io.outputs.Lamp_Run ? 'Stop' : 'Start'] = 0.1; },
   KeyV: () => click('toggleTable'),
-  KeyS: () => { if (sclPanel) click('toggleScl'); },
-  KeyO: () => { if (!sclPanel) return; if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
+  KeyS: () => { if (sclPanel && !editing) click('toggleScl'); },
+  KeyP: () => { if (!editing) click('openOperator'); },
+  KeyO: () => { if (!sclPanel || editing) return; if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
   KeyR: () => view.resetView(),
   Escape: () => { for (const [id, own] of panels) if (!own.hidden) click(id); },
 };
@@ -346,7 +414,9 @@ function showNumbers() {
   if (table.hidden) return;
   for (const { group, key, cell } of cells) {
     const value = world.io[group][key];
-    setText(cell, typeof value === 'boolean' ? (value ? '开' : '关') : value.toFixed(2));
+    const shown = typeof value === 'boolean' ? (value ? '开' : '关') : typeof value === 'string' ? value || '—'
+      : Number.isInteger(value) ? String(value) : value.toFixed(2);
+    setText(cell, shown);
     cell.classList.toggle('on', value === true);
   }
 }
@@ -365,6 +435,7 @@ function frame(now) {
   }
   world.marks = sample.frames && showFrames ? sample.frames(world, programScan, due / SCAN) : [];
   view.draw(world, editing ? 1 : due / SCAN);
+  operator.show();
   showNumbers();
   showCalibration();
   // sound.js listens and makes the effects of the line

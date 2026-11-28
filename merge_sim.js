@@ -211,7 +211,7 @@ function stepFeeders(world, dt) {
   world.feeders.forEach((feeder, k) => {
     const route = world.routes[k];
     feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
-    if (feeder.timeLeft > 0 || !world.io.outputs[`${route.motor}_Run`]) return;
+    if (feeder.timeLeft > 0 || world.supplyOff || !world.io.outputs[`${route.motor}_Run`]) return;
     const s = BOX / 2;
     if (world.boxes.some((box) => box.route === k && box.s < s + BOX + FEED_CLEAR)) return;
     world.boxes.push({ id: world.nextBoxId++, route: k, path: route.path, s, prevS: s, size: BOX, width: BOX_WIDTH, hit: false });
