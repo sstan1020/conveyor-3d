@@ -4,7 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>3D 输送机仿真</title>
-  <link rel="icon" href="data:,">
+  <!-- these lines let a phone or PC install the page like an app -->
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#dfe6ee">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="输送机仿真">
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe6ee; color: #1d2733;
                  font-family: system-ui, "Microsoft YaHei", sans-serif; }
@@ -56,11 +63,19 @@
     .wire input[type="number"] { width: 62px; box-sizing: border-box; padding: 0 4px; }
     .wire input[type="checkbox"] { width: 18px; height: 18px; margin: 0 4px 0 0; vertical-align: middle; }
     .wire .extra { min-width: 62px; }
+    .install { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+               width: min(340px, calc(100vw - 24px)); box-sizing: border-box; display: flex; gap: 8px; align-items: center;
+               padding: 10px 10px 10px 14px; border-radius: 12px; background: #1d2733; color: #fff;
+               font-size: 14px; line-height: 1.5; box-shadow: 0 2px 12px rgba(20, 35, 55, .3); }
+    .install span { flex: 1; }
+    .install button { flex: none; min-width: 0; min-height: 40px; font-size: 14px; }
+    #installClose { min-width: 44px; min-height: 44px; padding: 0; background: transparent; color: #c3cdd9; }
+    .table:not([hidden]) ~ .install { display: none; }    /* an open list covers the same place */
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=8", "app/logic": "./logic.js?v=8", "app/view": "./view.js?v=8",
-                   "app/scl": "./scl.js?v=8", "app/wiring": "./wiring.js?v=8", "app/panel": "./panel.js?v=8" } }
+    { "imports": { "app/sim": "./sim.js?v=9", "app/logic": "./logic.js?v=9", "app/view": "./view.js?v=9",
+                   "app/scl": "./scl.js?v=9", "app/wiring": "./wiring.js?v=9", "app/panel": "./panel.js?v=9" } }
   </script>
 </head>
 <body>
@@ -69,11 +84,16 @@
     <h1>3D 输送机仿真</h1>
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
-    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 8</div>
+    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 9</div>
     <div class="hint keys">键盘：空格 开始/停止 · O 打开 SCL 文件<br>V 变量表 · S SCL · R 复位视角 · Esc 关闭</div>
   </div>
   <div id="table" class="table" hidden></div>
   <div id="scl" class="table" hidden></div>
+  <div id="install" class="install" hidden>
+    <span id="installText"></span>
+    <button id="installButton" class="go" hidden>安装</button>
+    <button id="installClose" aria-label="关闭提示">✕</button>
+  </div>
   <div class="bar">
     <button id="start" class="go">▶ 开始</button>
     <button id="stop" class="halt">■ 停止</button>
@@ -85,6 +105,8 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=8"></script>
+  <script type="module" src="./main.js?v=9"></script>
+  <!-- on its own: the install hint still works if the 3D part fails -->
+  <script type="module" src="./install.js?v=9"></script>
 </body>
 </html>
