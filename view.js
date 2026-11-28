@@ -12,6 +12,7 @@ const MARK_THICKNESS = 0.03;  // line width of a flat frame on the belt
 const HIT_COLOUR = 0xd9362b; // a box that has hit another one
 const RUNNING = 0x2f6fb5;    // frame colour of a running conveyor
 const STANDING = 0x8d97a6;
+const SELECTED = 0xff9f1a;   // frame of the part being edited
 const EYE_ON = 0x19d267;     // light beam of a blocked photo eye
 const EYE_OFF = 0xc9453c;
 
@@ -30,32 +31,41 @@ export function createView(container, world, coveredTop = () => 0) {
   addLights(scene);
   addFloor(scene);
 
-  // everything the camera has to keep in sight
-  const important = new THREE.Box3();
+  const important = new THREE.Box3();    // everything the camera has to keep in sight
   const frames = new Map();    // motor id -> material of its frame
-  for (const conveyor of world.conveyors) {
-    const { model, frame } = buildConveyor(world.path, conveyor);
-    scene.add(model);
-    important.expandByObject(model);
-    // a conveyor takes the frame colour of its motor (normally the motor with its own name)
-    if (frame) frames.set(conveyor.id, { material: frame, motor: conveyor.motor ?? conveyor.id });
-  }
-  important.max.y = BELT_TOP + 0.8;    // room for a box on the belt
+  const beams = new Map();     // sensor id -> material of its light beam
+  let machine = null;          // everything that belongs to one machine, replaced as a whole
 
-  if (world.stopPlate !== false) {
-    const endPose = poseOnPath(world.path, pathLength(world.path) + 0.045);
-    const stopPlate = block(0.08, 0.34, BELT_WIDTH, 0xd9362b);
-    stopPlate.position.set(endPose.x, BELT_TOP + 0.13, endPose.z);
-    stopPlate.rotation.y = -endPose.angle;
-    scene.add(stopPlate);
-  }
+  function buildMachine() {
+    machine = new THREE.Group();
+    scene.add(machine);
+    important.makeEmpty();
+    frames.clear();
+    beams.clear();
+    for (const conveyor of world.conveyors) {
+      const { model, frame } = buildConveyor(world.path, conveyor);
+      machine.add(model);
+      important.expandByObject(model);
+      // a conveyor takes the frame colour of its motor (normally the motor with its own name)
+      if (frame) frames.set(conveyor.id, { material: frame, motor: conveyor.motor ?? conveyor.id });
+    }
+    important.max.y = BELT_TOP + 0.8;    // room for a box on the belt
 
-  const beams = new Map();    // sensor id -> material of its light beam
-  for (const sensor of world.sensors) {
-    const { model, beam } = buildSensor(sensor.path ?? world.path, sensor);
-    scene.add(model);
-    beams.set(sensor.id, beam);
+    if (world.stopPlate !== false) {
+      const endPose = poseOnPath(world.path, pathLength(world.path) + 0.045);
+      const stopPlate = block(0.08, 0.34, BELT_WIDTH, 0xd9362b);
+      stopPlate.position.set(endPose.x, BELT_TOP + 0.13, endPose.z);
+      stopPlate.rotation.y = -endPose.angle;
+      machine.add(stopPlate);
+    }
+
+    for (const sensor of world.sensors) {
+      const { model, beam } = buildSensor(sensor.path ?? world.path, sensor);
+      machine.add(model);
+      beams.set(sensor.id, beam);
+    }
   }
+  buildMachine();
 
   const boxModels = new Map();    // box id -> its 3D model
   const boxShapes = new Map();    // box length and width -> one model to copy from
@@ -140,7 +150,9 @@ export function createView(container, world, coveredTop = () => 0) {
   let userHasMoved = false;
   controls.addEventListener('start', () => { userHasMoved = true; });
 
-  const strip = world.bottomStrip ?? BUTTON_STRIP;    // a catalogue picture has no buttons over it
+  // pixels covered by buttons or a panel; a catalogue picture has nothing over it
+  const strip = () => world.bottomStrip ?? BUTTON_STRIP;
+  const side = () => world.rightStrip ?? 0;
   let wasTall = null;
   function resize() {
     const width = container.clientWidth;
@@ -148,17 +160,36 @@ export function createView(container, world, coveredTop = () => 0) {
     renderer.setSize(width, height);
     camera.aspect = width / height;
     const tall = camera.aspect < 1;
-    // the buttons cover the bottom strip: move the picture up by half of it. On a tall screen the
-    // card covers the top, so the picture goes down again by a quarter of that. Its size stays.
-    const down = tall ? Math.min(coveredTop(), height * 0.35) / 4 : 0;
-    camera.setViewOffset(width, height, 0, strip / 2 - down, width, height);
-    camera.updateProjectionMatrix();
+    aim(width, height);
 
     // keep the viewer's own angle, unless the phone was turned
     if (userHasMoved && tall === wasTall) return;
     userHasMoved = false;
     wasTall = tall;
-    const distance = fitCamera(camera, important, controls.target, (height - strip) / height, world.tallTurn, world.wideTurn);
+    fit();
+  }
+
+  // places the middle of the picture in the part of the screen that is not covered
+  function aim(width, height) {
+    let down;
+    if (world.topStrip !== undefined) {
+      down = world.topStrip / 2;    // exactly between the covered top and the covered bottom
+    } else {
+      // the buttons cover the bottom strip: move the picture up by half of it. On a tall screen the
+      // card covers the top, so the picture goes down again by a quarter of that. Its size stays.
+      down = camera.aspect < 1 ? Math.min(coveredTop(), height * 0.35) / 4 : 0;
+    }
+    camera.setViewOffset(width, height, side() / 2, strip() / 2 - down, width, height);
+    camera.updateProjectionMatrix();
+  }
+
+  // stand back far enough to see the whole line; direction: keep this viewing angle
+  function fit(direction) {
+    const height = container.clientHeight;
+    const width = container.clientWidth;
+    const free = Math.max(0.2, (height - strip() - (world.topStrip ?? 0)) / height);
+    const distance = fitCamera(camera, important, controls.target, free, world.tallTurn,
+      world.wideTurn, direction, (width - side()) / width);
     controls.maxDistance = distance * 2.5;
     // the point looked at stays within half the size of the line, so the line cannot be moved out of reach
     controls.cursor.copy(controls.target);
@@ -181,6 +212,30 @@ export function createView(container, world, coveredTop = () => 0) {
     },
     // the picture that is on screen now; call it straight after draw()
     picture: () => renderer.domElement.toDataURL('image/png'),
+    // shows another machine; a viewer who has turned the picture keeps that angle
+    setWorld(next) {
+      scene.remove(machine);
+      machine.traverse((part) => {
+        part.geometry?.dispose();
+        if (part.material) { part.material.map?.dispose(); part.material.dispose(); }
+      });
+      for (const model of boxModels.values()) scene.remove(model);
+      boxModels.clear();
+      for (const { model } of leaving) scene.remove(model);
+      leaving = [];
+      world = next;
+      buildMachine();
+      this.refit();
+    },
+    // fits the line again, e.g. after a panel changed its size
+    refit() {
+      const direction = userHasMoved ? camera.position.clone().sub(controls.target).normalize() : null;
+      aim(container.clientWidth, container.clientHeight);
+      controls.enableDamping = false;    // no leftover glide into the new picture
+      controls.update();
+      fit(direction);
+      controls.enableDamping = true;
+    },
     // back to the start view
     resetView() {
       controls.enableDamping = false;    // one update without damping stops the leftover glide
@@ -193,7 +248,8 @@ export function createView(container, world, coveredTop = () => 0) {
     // between: how far the time is between the last scan and the next one (0..1)
     draw(worldNow, between) {
       for (const { material, motor } of frames.values()) {
-        material.color.setHex(worldNow.io.outputs[`${motor}_Run`] ? RUNNING : STANDING);
+        material.color.setHex(worldNow.selected === motor ? SELECTED
+          : worldNow.io.outputs[`${motor}_Run`] ? RUNNING : STANDING);
       }
       for (const [id, material] of beams) {
         material.color.setHex(worldNow.io.inputs[id] ? EYE_ON : EYE_OFF);
@@ -216,11 +272,11 @@ export function createView(container, world, coveredTop = () => 0) {
 }
 
 // Stand just far enough back that the whole line fits, on a wide PC screen and on a tall phone.
-function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = -25) {
+function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = -25, direction = null, freeWidth = 1) {
   const tall = camera.aspect < 1;
   const turn = THREE.MathUtils.degToRad(tall ? tallTurn : wideTurn);    // tall screen: look more along the line
   const lift = THREE.MathUtils.degToRad(tall ? 44 : 36);
-  const toCamera = new THREE.Vector3(
+  const toCamera = direction ?? new THREE.Vector3(
     Math.sin(turn) * Math.cos(lift),
     Math.sin(lift),
     Math.cos(turn) * Math.cos(lift),
@@ -230,7 +286,7 @@ function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = 
 
   area.getCenter(target);
   const tanUp = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const tanSide = tanUp * camera.aspect;
+  const tanSide = tanUp * camera.aspect * freeWidth;
   const tanFree = tanUp * freeHeight;    // only the part above the buttons counts
 
   // each corner of the area needs its own minimum distance; the largest one wins

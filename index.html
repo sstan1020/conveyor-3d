@@ -28,7 +28,7 @@
                font-size: 14px; background: rgba(255, 255, 255, .94); box-shadow: 0 2px 12px rgba(20, 35, 55, .16); }
     .card h1 { margin: 0 0 4px; font-size: 17px; }
     .samples { display: flex; gap: 6px; margin: 4px 0 6px; }    /* the two samples */
-    .samples a { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 12px;
+    .samples a { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 8px;
                  border-radius: 9px; background: #e5eaf1; color: #1d2733; font-size: 14px; font-weight: 600;
                  text-decoration: none; white-space: nowrap; touch-action: manipulation; }
     .samples a[aria-current] { background: #1d2733; color: #fff; }
@@ -108,12 +108,35 @@
     .part .partVars { font-family: ui-monospace, Consolas, "Microsoft YaHei", monospace; font-size: 12px; color: #1d4f86; }
     .part .partUsed { font-size: 12px; color: #5d6b7d; }
     .partsStage { position: fixed; left: -2000px; top: 0; width: 360px; height: 220px; }    /* off screen, for the photos */
+    /* the settings while building a line: beside the picture on a wide screen, below it on a phone */
+    .builder { position: fixed; z-index: 1; right: calc(12px + env(safe-area-inset-right, 0px));
+               top: calc(120px + env(safe-area-inset-top, 0px)); width: 300px; max-height: calc(100vh - 220px);
+               overflow-y: auto; box-sizing: border-box; padding: 10px 14px; border-radius: 12px; font-size: 14px;
+               background: rgba(255, 255, 255, .96); box-shadow: 0 2px 12px rgba(20, 35, 55, .16); }
+    @media (max-width: 699px) {
+      .builder { left: 12px; right: 12px; width: auto; top: auto; max-height: 38vh;
+                 bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
+    }
+    .builderHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .builder button { min-height: 40px; min-width: 44px; font-size: 14px; }
+    .builder button:disabled { opacity: .45; cursor: default; }
+    .builder h2 { margin: 12px 0 4px; font-size: 13px; color: #5d6b7d; }
+    .chips, .templates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .field { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+    .field span { flex: 1; }
+    .field input, .field select { width: 88px; min-height: 38px; box-sizing: border-box; padding: 0 6px; font: inherit;
+                                  font-size: 16px; border: 1px solid #c3cdd9; border-radius: 6px; background: #fff; color: inherit; }
+    .field select { width: 156px; font-size: 14px; }
+    .builder .warn { margin-top: 8px; padding: 6px 8px; border-radius: 8px; background: #fff3d6; color: #7a4d00; }
+    .builder .note { margin-top: 8px; font-size: 12px; line-height: 1.5; color: #5d6b7d; }
+    .builder:not([hidden]) ~ .install { display: none; }    /* the panel covers the same place */
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=13", "app/logic": "./logic.js?v=13", "app/view": "./view.js?v=13",
-                   "app/scl": "./scl.js?v=13", "app/wiring": "./wiring.js?v=13", "app/panel": "./panel.js?v=13",
-                   "app/merge-sim": "./merge_sim.js?v=13", "app/merge-logic": "./merge_logic.js?v=13" } }
+    { "imports": { "app/sim": "./sim.js?v=14", "app/logic": "./logic.js?v=14", "app/view": "./view.js?v=14",
+                   "app/scl": "./scl.js?v=14", "app/wiring": "./wiring.js?v=14", "app/panel": "./panel.js?v=14",
+                   "app/merge-sim": "./merge_sim.js?v=14", "app/merge-logic": "./merge_logic.js?v=14",
+                   "app/builder": "./builder.js?v=14", "app/build-logic": "./build_logic.js?v=14" } }
   </script>
 </head>
 <body>
@@ -123,17 +146,19 @@
     <nav class="samples" aria-label="选择样品">
       <a href="./" data-sample="line">U 形线</a>
       <a href="./?sample=merge" data-sample="merge">支线汇流</a>
+      <a href="./?sample=build" data-sample="build">自己搭</a>
     </nav>
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
     <div id="about" class="hint" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 13</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 14</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
   <button id="openParts" class="refresh second" title="看看有哪些组件">组件库</button>
   <div id="table" class="table" hidden></div>
   <div id="scl" class="table" hidden></div>
+  <div id="builder" class="builder" hidden></div>
   <div id="install" class="install" hidden>
     <span id="installText"></span>
     <button id="installButton" class="go" hidden>安装</button>
@@ -145,6 +170,12 @@
     <button id="toggleTable">变量表</button>
     <button id="toggleScl">SCL</button>
     <button id="toggleCells" class="open" hidden>格子</button>
+    <button id="addStraight" hidden>＋直线</button>
+    <button id="addCurve" hidden>＋弯道</button>
+    <button id="addEye" hidden>＋光电</button>
+    <button id="undo" hidden>撤销</button>
+    <button id="runBuild" class="go" hidden>▶ 运行</button>
+    <button id="editBuild" hidden>编辑</button>
     <button id="share">分享</button>
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
@@ -154,7 +185,7 @@
       <h2>组件库</h2>
       <button id="partsClose">✕ 关闭</button>
     </div>
-    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。目前还不能自己添加设备，两个样品是事先搭好的。</p>
+    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。“自己搭”里能添加直线、弯道、光电、挡板和取货位；汇入和分流还在做。</p>
     <div id="partsList"></div>
   </div>
 
@@ -162,12 +193,12 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=13"></script>
+  <script type="module" src="./main.js?v=14"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=13"></script>
-  <script type="module" src="./update.js?v=13"></script>
-  <script type="module" src="./parts.js?v=13"></script>
-  <script type="module" src="./install.js?v=13"></script>
+  <script type="module" src="./share.js?v=14"></script>
+  <script type="module" src="./update.js?v=14"></script>
+  <script type="module" src="./parts.js?v=14"></script>
+  <script type="module" src="./install.js?v=14"></script>
 </body>
 </html>

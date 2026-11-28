@@ -6,7 +6,8 @@ const VERSION = `sim3d-v${V}`;
 
 const FILES = [
   './', './manifest.webmanifest',
-  ...['main', 'sim', 'logic', 'view', 'scl', 'wiring', 'panel', 'merge_sim', 'merge_logic', 'share', 'parts', 'update', 'install']
+  ...['main', 'sim', 'logic', 'view', 'scl', 'wiring', 'panel', 'merge_sim', 'merge_logic', 'builder', 'build_logic',
+    'share', 'parts', 'update', 'install']
     .map((name) => `./${name}.js?v=${V}`),
   `./demo/FB_Demo_Line.scl?v=${V}`,
   './lib/three.module.min.js', './lib/OrbitControls.js',

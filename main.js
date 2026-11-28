@@ -7,6 +7,8 @@ import { createMergeLogic } from 'app/merge-logic';
 import { createView } from 'app/view';
 import { stoppedScan } from 'app/wiring';
 import { createSclPanel } from 'app/panel';
+import { createBuilder } from 'app/builder';
+import { createBuildLogic } from 'app/build-logic';
 
 // The samples. Each has its own machine, its own demo logic and its own variable names.
 // The address says which one is shown: ...?sample=merge
@@ -42,13 +44,36 @@ const SAMPLES = {
       M2_Run: '支线 2 电机', M2_Speed: '支线 2 速度', Lamp_Run: '运行灯',
     },
   },
+  // the line the user builds (builder.js); its machine is made from the list of parts
+  build: {
+    step: stepWorld,
+    programName: '全部电机开（还没接 SCL）',
+    about: '',
+    scl: false,
+    counts: (w) => `线上 ${w.boxes.length} 个 · 出线 ${w.delivered + w.picker.taken} 个`,
+    nameOf: (key) => {
+      const [, kind, n, field] = /^(B|Enc|M)(\d+)(?:_(Run|Speed))?$/.exec(key) ?? [];
+      if (kind === 'B') return `光电 ${n}`;
+      if (kind === 'Enc') return `第 ${n} 段编码器脉冲`;
+      if (kind === 'M') return field === 'Run' ? `第 ${n} 段电机` : `第 ${n} 段速度`;
+      return { Start: '开始按钮', Stop: '停止按钮', Pick: '取走箱子', Lamp_Run: '运行灯' }[key] ?? key;
+    },
+  },
 };
-const sampleName = new URLSearchParams(location.search).get('sample') === 'merge' ? 'merge' : 'line';
+const asked = new URLSearchParams(location.search).get('sample');
+const sampleName = asked === 'merge' || asked === 'build' ? asked : 'line';
 const sample = SAMPLES[sampleName];
 
-const world = sample.makeWorld();
+const builderPanel = document.getElementById('builder');
+let editing = sampleName === 'build';    // building: the picture stands still
+let afterEdit = () => {};                // set below, once there is a picture
+const builder = sampleName === 'build'
+  ? createBuilder({ panel: builderPanel, onChange: (layout, selected) => afterEdit(layout, selected) })
+  : null;
+let world = builder ? createWorld(builder.layout()) : sample.makeWorld();
 const buttonTime = { Start: 0, Stop: 0 };    // how long each push button input stays on
-let programScan = sample.makeLogic();        // the demo logic, or the user's SCL block
+let due = 0;    // time that has passed but is not yet scanned
+let programScan = sample.makeLogic?.() ?? stoppedScan;    // the demo logic, or the user's SCL block
 let programName = sample.programName;
 let sclPanel = null;
 
@@ -89,7 +114,7 @@ cellsButton.addEventListener('click', () => {
 });
 
 // run the first 45 s before showing anything, so a visitor does not meet an empty line
-for (let i = 0; i < 45 / SCAN; i++) plcScan();
+if (!builder) for (let i = 0; i < 45 / SCAN; i++) plcScan();
 
 const card = document.querySelector('.card');
 const view = createView(document.getElementById('scene'), world, () => card.getBoundingClientRect().bottom);
@@ -105,18 +130,24 @@ for (const [id, name] of [['start', 'Start'], ['stop', 'Stop']]) {
 const table = document.getElementById('table');
 const cells = [];    // one entry per variable: where it comes from and its cell on screen
 
-for (const [title, group] of [['输入（传感器、按钮 → 程序）', 'inputs'], ['输出（程序 → 电机）', 'outputs']]) {
-  const heading = document.createElement('h2');
-  heading.textContent = title;
-  table.append(heading);
-  for (const key of Object.keys(world.io[group])) {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.innerHTML = `<code>${key}</code><span>${sample.names[key]}</span><b></b>`;
-    table.append(row);
-    cells.push({ group, key, cell: row.querySelector('b') });
+function buildTable() {
+  table.textContent = '';
+  cells.length = 0;
+  for (const [title, group] of [['输入（传感器、按钮 → 程序）', 'inputs'], ['输出（程序 → 电机）', 'outputs']]) {
+    const heading = document.createElement('h2');
+    heading.textContent = title;
+    table.append(heading);
+    for (const key of Object.keys(world.io[group])) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      // only names made by this page go into this text
+      row.innerHTML = `<code>${key}</code><span>${sample.nameOf?.(key) ?? sample.names[key]}</span><b></b>`;
+      table.append(row);
+      cells.push({ group, key, cell: row.querySelector('b') });
+    }
   }
 }
+buildTable();
 
 // ----- SCL panel -----
 
@@ -148,8 +179,72 @@ for (const [id, own] of panels) {
 
 const click = (id) => document.getElementById(id).click();
 
+// ----- building a line -----
+
+// the bar shows the building buttons or the running buttons
+function showBar() {
+  const only = (ids, shown) => { for (const id of ids) document.getElementById(id).hidden = !shown; };
+  if (!builder) return only(['addStraight', 'addCurve', 'addEye', 'undo', 'runBuild', 'editBuild'], false);
+  only(['addStraight', 'addCurve', 'addEye', 'undo', 'runBuild'], editing);
+  only(['start', 'stop', 'toggleTable', 'editBuild'], !editing);
+  only(['share', 'toggleCells', 'toggleScl'], false);    // sharing a built line comes in a later step
+  builderPanel.hidden = !editing;
+  if (editing) { table.hidden = true; document.getElementById('toggleTable').classList.remove('open'); }
+  return undefined;
+}
+
+// keeps the line clear of the panel: below it on a phone, beside it on a wide screen
+function makeRoom() {
+  const shown = !builderPanel.hidden;
+  const wide = window.innerWidth >= 700;
+  world.bottomStrip = 80 + (shown && !wide ? builderPanel.offsetHeight + 8 : 0);
+  world.rightStrip = shown && wide && !builderPanel.classList.contains('folded') ? builderPanel.offsetWidth + 16 : 0;
+  world.topStrip = shown && !wide ? card.getBoundingClientRect().bottom : undefined;    // below the card
+}
+
+function use(next) {
+  world = next;
+  window.simWorld = world;
+  showBar();
+  makeRoom();
+  view.setWorld(world);
+  buildTable();
+}
+
+if (builder) {
+  // the list of parts changed (or editing starts again): show the new machine, standing still
+  afterEdit = (layout, selected) => {
+    editing = true;
+    const next = createWorld(layout);
+    next.selected = `M${selected + 1}`;
+    use(next);
+    // the panel gets its new size after this returns
+    requestAnimationFrame(() => { makeRoom(); view.refit(); });
+    return next;
+  };
+  const refuse = (ok, why) => { if (!ok) dispatchEvent(new CustomEvent('sim3d-say', { detail: { text: why, seconds: 3 } })); };
+  document.getElementById('addStraight').addEventListener('click', () => refuse(builder.addStraight(), '最多 30 段'));
+  document.getElementById('addCurve').addEventListener('click', () => refuse(builder.addCurve(), '最多 30 段'));
+  document.getElementById('addEye').addEventListener('click', () => refuse(builder.addEye(), '最多 12 个光电'));
+  document.getElementById('undo').addEventListener('click', () => refuse(builder.undo(), '没有可以撤销的修改'));
+  document.getElementById('editBuild').addEventListener('click', () => builder.show());
+  document.getElementById('runBuild').addEventListener('click', () => {
+    const layout = builder.layout();
+    editing = false;
+    const next = createWorld(layout);
+    programScan = createBuildLogic(layout.parts.map((part) => part.speed), next.picker.sensorId);
+    programName = sample.programName;
+    due = 0;
+    use(next);
+  });
+  window.addEventListener('resize', () => { makeRoom(); view.refit(); });
+  builder.show();
+} else {
+  showBar();
+}
+
 const keys = {
-  Space: () => { buttonTime[world.io.outputs.Lamp_Run ? 'Stop' : 'Start'] = 0.1; },
+  Space: () => { if (!editing) buttonTime[world.io.outputs.Lamp_Run ? 'Stop' : 'Start'] = 0.1; },
   KeyV: () => click('toggleTable'),
   KeyS: () => { if (sclPanel) click('toggleScl'); },
   KeyO: () => { if (!sclPanel) return; if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
@@ -178,6 +273,11 @@ function setText(element, text) {
 }
 
 function showNumbers() {
+  if (editing) {
+    setText(readout, `✎ 编辑中 · 输送机 ${world.conveyors.length} 段 · 光电 ${world.sensors.length} 个`);
+    setText(programLine, '新零件接在最后。改好后点“运行”。');
+    return;
+  }
   const state = world.io.outputs.Lamp_Run ? '● 运行中' : '■ 已停止';
   setText(readout, `${state} · ${sample.counts(world)}`);
   setText(programLine, `程序：${programName}`);
@@ -190,19 +290,19 @@ function showNumbers() {
 }
 
 let lastTime = null;
-let due = 0;    // time that has passed but is not yet scanned
 
 function frame(now) {
   // at most 0.25 s at once, so a hidden tab causes no long catch-up
   due += lastTime === null ? 0 : Math.min((now - lastTime) / 1000, 0.25);
   lastTime = now;
+  if (editing) due = 0;    // while building nothing runs
 
   while (due >= SCAN) {
     plcScan();
     due -= SCAN;
   }
   world.marks = sample.frames && showFrames ? sample.frames(world, programScan, due / SCAN) : [];
-  view.draw(world, due / SCAN);
+  view.draw(world, editing ? 1 : due / SCAN);
   showNumbers();
   requestAnimationFrame(frame);
 }

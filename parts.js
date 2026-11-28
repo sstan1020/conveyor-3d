@@ -53,35 +53,36 @@ function joinScene() {
 
 const U = 'U 形线';
 const M = '支线汇流';
+const B = '自己搭';
 
 const PARTS = [
-  { group: '看得见的设备', name: '直线输送机', used: [U, M], vars: 'M1_Run 开停 · M1_Speed 速度',
+  { group: '看得见的设备', name: '直线输送机', used: [U, M, B], vars: 'M1_Run 开停 · M1_Speed 速度',
     text: '皮带带着箱子直走。长度可以不同。', scene: () => line(3.2, { boxes: [{ s: 1.2 }] }) },
-  { group: '看得见的设备', name: '弯道输送机', used: [U], vars: 'M2_Run 开停 · M2_Speed 速度',
-    text: '箱子沿中间的黄线转弯。现在样品里是半径 1.6 米、转 180 度（图里画 90 度）。', scene: curveScene },
+  { group: '看得见的设备', name: '弯道输送机', used: [U, B], vars: 'M2_Run 开停 · M2_Speed 速度',
+    text: '箱子沿中间的黄线转弯。U 形线里是半径 1.6 米、转 180 度；“自己搭”里半径、角度、左右都能改。', scene: curveScene },
   { group: '看得见的设备', name: '支线汇入口', used: [M], vars: '支线 M1_Run · 主线 M0_Run',
     text: '支线从旁边并进主线。控制不对时箱子会相撞，机器按真实外形计数。', scene: joinScene },
-  { group: '看得见的设备', name: '光电开关', used: [U, M], vars: 'B1：挡住时为开',
+  { group: '看得见的设备', name: '光电开关', used: [U, M, B], vars: 'B1：挡住时为开',
     text: '没挡住时光束是红色（如图），被箱子挡住时变绿色。',
     scene: () => line(2.6, { sensors: [{ id: 'B1', at: 1.65 }], boxes: [{ s: 0.6 }] }) },
-  { group: '看得见的设备', name: '末端挡板', used: [U], vars: '没有变量',
+  { group: '看得见的设备', name: '末端挡板', used: [U, B], vars: '没有变量',
     text: '箱子停在挡板前，后面的箱子贴着排队。',
     scene: () => ({ ...line(3.2, { stopPlate: true, boxes: [{ s: 2.9 }, { s: 2.3 }, { s: 1.7 }] }), wideTurn: 42 }) },
-  { group: '看得见的设备', name: '取货位', used: [U], vars: 'Pick 取走 · B3 到位光电',
+  { group: '看得见的设备', name: '取货位', used: [U, B], vars: 'Pick 取走 · B3 到位光电',
     text: 'Pick 打开 0.6 秒后，光电处的箱子被取走。要再取下一个，先关掉 Pick。',
     scene: () => ({ ...line(2.6, { stopPlate: true, sensors: [{ id: 'B3', at: 2.55 }], blocked: ['B3'], boxes: [{ s: 2.3 }] }), wideTurn: 42 }) },
-  { group: '看得见的设备', name: '箱子', used: [U, M], vars: '没有变量',
+  { group: '看得见的设备', name: '箱子', used: [U, M, B], vars: '没有变量',
     text: 'U 形线是 60 厘米的方箱；汇流样品是 60×40 厘米。相撞的箱子变红色。',
     scene: () => line(3.4, { boxes: [{ s: 0.55 }, { s: 1.7, width: 0.4 }, { s: 2.85, width: 0.4, hit: true }] }) },
-  { group: '看不见但有作用的', name: '供箱口', used: [U, M], vars: '没有变量，皮带开着才供箱',
+  { group: '看不见但有作用的', name: '供箱口', used: [U, M, B], vars: '没有变量，皮带开着才供箱',
     text: '在皮带起点放新箱子。U 形线每批 8 个、间隔 2.4 秒，然后停 20 秒；汇流样品隔 5 到 12 秒不定。',
     scene: () => line(3.2, { boxes: [{ s: 0.3 }] }) },
-  { group: '看不见但有作用的', name: '出线口', used: [M], vars: '没有变量',
+  { group: '看不见但有作用的', name: '出线口', used: [M, B], vars: '没有变量',
     text: '皮带末端没有挡板，箱子走到头就离开。', scene: () => line(3.2, { boxes: [{ s: 2.9 }] }) },
-  { group: '看不见但有作用的', name: '编码器', used: [U, M], vars: 'U 形线 Enc1~Enc3 · 汇流 Enc',
+  { group: '看不见但有作用的', name: '编码器', used: [U, M, B], vars: 'U 形线 Enc1~Enc3 · 汇流 Enc',
     text: '皮带每走 5 厘米给一个脉冲，皮带停了脉冲也停。用它算距离。',
     drawing: '<svg viewBox="0 0 360 220" aria-hidden="true"><path d="M30 150 H70 V80 H110 V150 H150 V80 H190 V150 H230 V80 H270 V150 H330" fill="none" stroke="#2f6fb5" stroke-width="7" stroke-linejoin="round"/><path d="M70 178 H150" stroke="#1d2733" stroke-width="3"/><path d="M70 168 V188 M150 168 V188" stroke="#1d2733" stroke-width="3"/><text x="110" y="210" text-anchor="middle" font-size="20" fill="#1d2733">5 cm</text></svg>' },
-  { group: '看不见但有作用的', name: '按钮和运行灯', used: [U, M], vars: 'Start · Stop · Lamp_Run',
+  { group: '看不见但有作用的', name: '按钮和运行灯', used: [U, M, B], vars: 'Start · Stop · Lamp_Run',
     text: '底部的开始、停止就是两个按钮输入；运行灯是程序给出的输出。',
     drawing: '<svg viewBox="0 0 360 220" aria-hidden="true"><rect x="36" y="82" width="104" height="56" rx="12" fill="#1e8f55"/><rect x="156" y="82" width="104" height="56" rx="12" fill="#c63d33"/><circle cx="308" cy="110" r="24" fill="#19d267" stroke="#06331b" stroke-width="3"/><g font-size="22" font-weight="600" fill="#fff" text-anchor="middle"><text x="88" y="118">▶ 开始</text><text x="208" y="118">■ 停止</text></g><text x="308" y="164" text-anchor="middle" font-size="18" fill="#1d2733">运行灯</text></svg>' },
 ];
@@ -127,7 +128,7 @@ async function build() {
     if (part.drawing) frame.innerHTML = part.drawing;    // fixed text from this file only
     else waiting.push([frame, part]);
     card.append(frame, element('h4', part.name), element('p', part.text),
-      element('p', `变量：${part.vars}`, 'partVars'), element('p', `在样品里：${part.used.join('、')}`, 'partUsed'));
+      element('p', `变量：${part.vars}`, 'partVars'), element('p', `在哪里：${part.used.join('、')}`, 'partUsed'));
     grid.append(card);
   }
   for (const [frame, part] of waiting) {

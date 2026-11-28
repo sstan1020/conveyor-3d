@@ -8,46 +8,73 @@ const PICK_TIME = 0.6;             // seconds the pick command must stay on unti
 export const BEAM_REACH = 0.62;    // the light beam of a photo eye goes this far to each side
 export const PULSE_LENGTH = 0.05;  // one encoder pulse for every 5 cm the belt travels
 
-export function createWorld() {
+// A layout is a list of parts. Each part is one conveyor with its own motor, one after the other.
+//   { type: 'straight', length }                        metres
+//   { type: 'curve', radius, angle, side }              any angle in degrees, side 'left' or 'right'
+//   eyes: [{ part, at }]                                photo eye on part number `part` (0..), `at` metres from its start
+//   end: 'exit' (boxes leave), 'stop' (stop plate), 'pick' (stop plate, pick station with its eye)
+//   supply: { every, perBatch, pause }                  seconds between boxes, boxes per batch, rest after a batch
+export const U_LINE = {
+  start: { x: -3.3, z: -1.6, angle: 0 },
+  parts: [
+    { type: 'straight', length: 5 },                              // infeed
+    { type: 'curve', radius: 1.6, angle: 180, side: 'right' },    // curve
+    { type: 'straight', length: 5 },                              // outfeed, straight back
+  ],
+  // B1 at the exit of M1. B2 sits far enough inside M3 that a box in its beam is always carried
+  // by M3, so stopping M2 cannot leave a box stuck in the beam.
+  eyes: [{ part: 0, at: 4.95 }, { part: 2, at: 0.35 }],
+  end: 'pick',    // adds the pick station eye B3 at the end stop
+  supply: { every: 2.4, perBatch: 8, pause: 20 },
+};
+
+export function pieceOf(part) {
+  if (part.type === 'curve') return { radius: part.radius, turn: part.side === 'left' ? -part.angle : part.angle };
+  return { length: part.length };
+}
+
+export function createWorld(layout = U_LINE) {
   // The path reads like driving directions: each piece goes on from where the one before ended.
-  const parts = [
-    { id: 'M1', pieces: [{ length: 5 }] },                 // infeed, straight
-    { id: 'M2', pieces: [{ radius: 1.6, turn: 180 }] },    // curve, in degrees
-    { id: 'M3', pieces: [{ length: 5 }] },                 // outfeed, straight back
-  ];
-  const path = { start: { x: -3.3, z: -1.6, angle: 0 }, pieces: parts.flatMap((part) => part.pieces) };
+  const pieces = layout.parts.map(pieceOf);
+  const path = { start: layout.start ?? { x: 0, z: 0, angle: 0 }, pieces };
 
   let done = 0;
-  const conveyors = parts.map((part) => {
+  const conveyors = pieces.map((piece, i) => {
     const from = done;
-    done += pathLength(part);
-    return { id: part.id, from, to: done };    // the stretch of the path this motor carries
+    done += pathLength({ pieces: [piece] });
+    return { id: `M${i + 1}`, from, to: done };    // the stretch of the path this motor carries
   });
+  const end = conveyors.at(-1).to;
+
+  // photo eyes, numbered along the line: B1, B2, ...
+  const sensors = layout.eyes.map((eye) => ({ at: conveyors[eye.part].from + eye.at }));
+  const pickEye = layout.end === 'pick' ? { at: end - 0.05 } : null;
+  if (pickEye) sensors.push(pickEye);
+  sensors.sort((a, b) => a.at - b.at);
+  sensors.forEach((sensor, i) => { sensor.id = `B${i + 1}`; });
+
+  const supply = layout.supply ?? { every: 3, perBatch: Infinity, pause: 0 };
+  const inputs = { Start: false, Stop: false };
+  for (const sensor of sensors) inputs[sensor.id] = false;
+  conveyors.forEach((_, i) => { inputs[`Enc${i + 1}`] = false; });
+  const outputs = {};
+  for (const { id } of conveyors) { outputs[`${id}_Run`] = false; outputs[`${id}_Speed`] = 0; }
+  if (pickEye) outputs.Pick = false;
+  outputs.Lamp_Run = false;
 
   return {
     path,
     conveyors,
-    // Photo eyes. B2 sits far enough inside M3 that a box in its beam is always carried by M3,
-    // so stopping M2 cannot leave a box stuck in the beam.
-    sensors: [
-      { id: 'B1', at: conveyors[0].to - 0.05 },      // exit of M1
-      { id: 'B2', at: conveyors[2].from + 0.35 },    // entrance of M3
-      { id: 'B3', at: conveyors[2].to - 0.05 },      // pick station at the end stop
-    ],
-    picker: { sensorId: 'B3', gripTime: 0, done: false, taken: 0 },    // lifts the box off at B3
+    sensors,
+    stopPlate: layout.end !== 'exit',
+    // lifts the box off at the pick eye
+    picker: { sensorId: pickEye?.id ?? null, gripTime: 0, done: false, taken: 0 },
     // supplies the line: a batch of boxes, then a rest
-    feeder: { every: 2.4, perBatch: 8, pause: 20, timeLeft: 0, inBatch: 0 },
-    beltTravel: [0, 0, 0],    // micrometres each belt has run, for the encoders (whole numbers: no drift)
+    feeder: { every: supply.every, perBatch: supply.perBatch, pause: supply.pause, timeLeft: 0, inBatch: 0 },
+    beltTravel: conveyors.map(() => 0),    // micrometres each belt has run, for the encoders (whole numbers: no drift)
+    delivered: 0,    // boxes that left at an open end
     // the variable table: all the program may see and all it may command
-    io: {
-      inputs: { Start: false, Stop: false, B1: false, B2: false, B3: false, Enc1: false, Enc2: false, Enc3: false },
-      outputs: {
-        M1_Run: false, M1_Speed: 0,
-        M2_Run: false, M2_Speed: 0,
-        M3_Run: false, M3_Speed: 0,
-        Pick: false, Lamp_Run: false,
-      },
-    },
+    io: { inputs, outputs },
     boxes: [],    // s = how far the centre of the box has travelled along the line
     nextBoxId: 1,
   };
@@ -181,7 +208,7 @@ function moveBoxes(world, dt) {
     // the conveyor under the centre carries the box; past its end the next one takes over
     const motor = conveyorAt(world, box.s).id;
     let furthest = box.s + (outputs[`${motor}_Run`] ? outputs[`${motor}_Speed`] * dt : 0);
-    furthest = Math.min(furthest, end - box.size / 2);    // the stop plate (the belt slips under the box)
+    if (world.stopPlate) furthest = Math.min(furthest, end - box.size / 2);    // the stop plate (the belt slips under the box)
 
     // no further than touching the box ahead (worked out only when they are close)
     if (ahead && furthest > box.s && furthest > ahead.s - (ahead.size + box.size) / 2 - 0.3) {
@@ -190,6 +217,11 @@ function moveBoxes(world, dt) {
 
     box.s = Math.max(box.s, furthest);    // never backwards
     ahead = box;
+  }
+  if (!world.stopPlate) {    // an open end: a box leaves when its middle passes the end
+    const before = world.boxes.length;
+    world.boxes = world.boxes.filter((box) => box.s < end);
+    world.delivered += before - world.boxes.length;
   }
 }
 
@@ -228,6 +260,7 @@ export function boxCutsBeam(path, box, at) {
 // Gripping takes a moment. One box per command: the command must go off before the next one.
 function stepPicker(world, dt) {
   const { picker } = world;
+  if (!picker.sensorId) return;    // this line has no pick station
   const command = world.io.outputs.Pick;
   picker.gripTime = command ? picker.gripTime + dt : 0;
   if (!command) picker.done = false;
@@ -244,7 +277,8 @@ function stepPicker(world, dt) {
 function stepFeeder(world, dt) {
   const { feeder } = world;
   feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
-  if (feeder.timeLeft > 0 || !world.io.outputs.M1_Run) return;
+  if (feeder.timeLeft > 0 || !world.io.outputs[`${world.conveyors[0].id}_Run`]) return;
+  if (world.conveyors.at(-1).to < BOX_SIZE) return;    // a line shorter than a box takes none
 
   const s = BOX_SIZE / 2;
   const box = { id: world.nextBoxId, s, prevS: s, size: BOX_SIZE };
