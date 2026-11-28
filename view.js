@@ -8,6 +8,7 @@ const BELT_WIDTH = 1.0;
 const BUTTON_STRIP = 80;     // pixels at the bottom covered by the buttons
 const PATH_LINE = 0xffd23f;  // colour of the path line
 const PATH_LINE_WIDTH = 0.045;
+const HIT_COLOUR = 0xd9362b; // a box that has hit another one
 const RUNNING = 0x2f6fb5;    // frame colour of a running conveyor
 const STANDING = 0x8d97a6;
 const EYE_ON = 0x19d267;     // light beam of a blocked photo eye
@@ -34,25 +35,29 @@ export function createView(container, world) {
     const { model, frame } = buildConveyor(world.path, conveyor);
     scene.add(model);
     important.expandByObject(model);
-    frames.set(conveyor.id, frame);
+    // a conveyor takes the frame colour of its motor (normally the motor with its own name)
+    if (frame) frames.set(conveyor.id, { material: frame, motor: conveyor.motor ?? conveyor.id });
   }
   important.max.y = BELT_TOP + 0.8;    // room for a box on the belt
 
-  const endPose = poseOnPath(world.path, pathLength(world.path) + 0.045);
-  const stopPlate = block(0.08, 0.34, BELT_WIDTH, 0xd9362b);
-  stopPlate.position.set(endPose.x, BELT_TOP + 0.13, endPose.z);
-  stopPlate.rotation.y = -endPose.angle;
-  scene.add(stopPlate);
+  if (world.stopPlate !== false) {
+    const endPose = poseOnPath(world.path, pathLength(world.path) + 0.045);
+    const stopPlate = block(0.08, 0.34, BELT_WIDTH, 0xd9362b);
+    stopPlate.position.set(endPose.x, BELT_TOP + 0.13, endPose.z);
+    stopPlate.rotation.y = -endPose.angle;
+    scene.add(stopPlate);
+  }
 
   const beams = new Map();    // sensor id -> material of its light beam
   for (const sensor of world.sensors) {
-    const { model, beam } = buildSensor(world.path, sensor);
+    const { model, beam } = buildSensor(sensor.path ?? world.path, sensor);
     scene.add(model);
     beams.set(sensor.id, beam);
   }
 
   const boxModels = new Map();    // box id -> its 3D model
-  const boxShapes = new Map();    // box size -> one model to copy from
+  const boxShapes = new Map();    // box length and width -> one model to copy from
+  const hitMaterial = new THREE.MeshStandardMaterial({ color: HIT_COLOUR, roughness: 0.65 });
   let leaving = [];               // boxes being lifted off the line
 
   // one model per box: made when the box appears, lifted away when it is gone
@@ -61,8 +66,10 @@ export function createView(container, world) {
     for (const box of boxes) {
       present.add(box.id);
       if (boxModels.has(box.id)) continue;
-      if (!boxShapes.has(box.size)) boxShapes.set(box.size, buildBox(box.size));
-      const model = boxShapes.get(box.size).clone();
+      const width = box.width ?? box.size;
+      const shape = `${box.size}x${width}`;
+      if (!boxShapes.has(shape)) boxShapes.set(shape, buildBox(box.size, width));
+      const model = boxShapes.get(shape).clone();
       boxModels.set(box.id, model);
       scene.add(model);
     }
@@ -120,6 +127,13 @@ export function createView(container, world) {
   return {
     camera,
     boxModels,
+    // takes the picture away again (used when a scene is built anew)
+    dispose() {
+      window.removeEventListener('resize', resize);
+      controls.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
     // back to the start view
     resetView() {
       controls.enableDamping = false;    // one update without damping stops the leftover glide
@@ -131,7 +145,7 @@ export function createView(container, world) {
     },
     // between: how far the time is between the last scan and the next one (0..1)
     draw(worldNow, between) {
-      for (const [motor, material] of frames) {
+      for (const { material, motor } of frames.values()) {
         material.color.setHex(worldNow.io.outputs[`${motor}_Run`] ? RUNNING : STANDING);
       }
       for (const [id, material] of beams) {
@@ -140,8 +154,9 @@ export function createView(container, world) {
       matchBoxModels(worldNow.boxes);
       for (const box of worldNow.boxes) {
         const s = box.prevS + (box.s - box.prevS) * between;
-        const pose = boxPose(worldNow.path, s, box.size);
+        const pose = boxPose(box.path ?? worldNow.path, s, box.size);
         const model = boxModels.get(box.id);
+        if (box.hit) model.material = hitMaterial;
         model.position.set(pose.x, BELT_TOP + box.size / 2, pose.z);
         model.rotation.y = -pose.angle;
       }
@@ -290,8 +305,16 @@ function namePlate(text) {
   return plate;
 }
 
-function buildConveyor(path, conveyor) {
+function buildConveyor(sharedPath, conveyor) {
+  const path = conveyor.path ?? sharedPath;
   const model = new THREE.Group();
+  if (conveyor.lineOnly) {    // only the path line, e.g. a join drawn over the belt it joins
+    const only = barAlongPath(path, conveyor.from, conveyor.to, 0, PATH_LINE_WIDTH, BELT_TOP, BELT_TOP + 0.006, PATH_LINE);
+    only.castShadow = false;
+    only.material = new THREE.MeshBasicMaterial({ color: PATH_LINE, side: THREE.DoubleSide });
+    model.add(only);
+    return { model, frame: null };
+  }
   const from = conveyor.from + 0.012;    // a thin joint shows where one motor ends
   const to = conveyor.to - 0.012;
 
@@ -322,7 +345,7 @@ function buildConveyor(path, conveyor) {
 
   const plate = namePlate(conveyor.id);
   // on the side of the frame the start view looks at, like a name plate on the real machine
-  const side = conveyor.id === 'M3' ? -1 : 1;
+  const side = conveyor.plateSide ?? (conveyor.id === 'M3' ? -1 : 1);
   plate.position.set(...beside(poseOnPath(path, (from + to) / 2), side * (BELT_WIDTH / 2 + 0.16), BELT_TOP - 0.34));
   model.add(plate);
 
@@ -353,8 +376,8 @@ function buildSensor(path, sensor) {
   return { model, beam: beam.material };
 }
 
-function buildBox(size) {
-  const model = block(size, size, size, 0xe0953f);
+function buildBox(size, width) {
+  const model = block(size, size, width, 0xe0953f);    // length along travel, height, width across
   const edges = new THREE.LineSegments(
     new THREE.EdgesGeometry(model.geometry),
     new THREE.LineBasicMaterial({ color: 0x5e3608 }),

@@ -14,8 +14,10 @@ const TYPES = {
   '.scl': 'text/plain; charset=utf-8',
 };
 
+// --open shows the start page, --open some/page.html shows that page
 function openBrowser() {
-  if (process.argv.includes('--open')) exec(`start "" ${ADDRESS}`);
+  const at = process.argv.indexOf('--open');
+  if (at >= 0) exec(`start "" ${ADDRESS}/${process.argv[at + 1] ?? ''}`);
 }
 
 const server = http.createServer((request, response) => {

@@ -1,2 +1,4 @@
 # files for this PC only (desktop icon)
 desktop/
+# local test scenes: they name variables of the user's own blocks, never publish them
+lab/
