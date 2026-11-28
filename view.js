@@ -8,6 +8,7 @@ const BELT_WIDTH = 1.0;
 const BUTTON_STRIP = 80;     // pixels at the bottom covered by the buttons
 const PATH_LINE = 0xffd23f;  // colour of the path line
 const PATH_LINE_WIDTH = 0.045;
+const MARK_THICKNESS = 0.03;  // line width of a flat frame on the belt
 const HIT_COLOUR = 0xd9362b; // a box that has hit another one
 const RUNNING = 0x2f6fb5;    // frame colour of a running conveyor
 const STANDING = 0x8d97a6;
@@ -94,6 +95,41 @@ export function createView(container, world, coveredTop = () => 0) {
     });
   }
 
+  // Flat frames on the belt, e.g. booked places. world.marks: { from, to (metres along path),
+  // width, colour, path, lift }. The same few bars are moved and stretched, nothing is rebuilt.
+  const markPool = [];
+  const markShape = new THREE.BoxGeometry(1, 0.004, 1);
+  const markColours = new Map();
+  function drawMarks(worldNow) {
+    const marks = worldNow.marks ?? [];
+    while (markPool.length < marks.length) {
+      const frame = new THREE.Group();
+      for (let i = 0; i < 4; i++) frame.add(new THREE.Mesh(markShape));
+      scene.add(frame);
+      markPool.push(frame);
+    }
+    markPool.forEach((frame, i) => {
+      const mark = marks[i];
+      frame.visible = Boolean(mark) && mark.to > mark.from;
+      if (!frame.visible) return;
+      const length = mark.to - mark.from;
+      const pose = poseOnPath(mark.path ?? worldNow.path, (mark.from + mark.to) / 2);    // meant for straight belt
+      frame.position.set(pose.x, BELT_TOP + 0.008 + (mark.lift ?? 0), pose.z);
+      frame.rotation.y = -pose.angle;
+      if (!markColours.has(mark.colour)) markColours.set(mark.colour, new THREE.MeshBasicMaterial({ color: mark.colour }));
+      const [oneSide, otherSide, frontEnd, rearEnd] = frame.children;
+      for (const bar of frame.children) bar.material = markColours.get(mark.colour);
+      for (const [bar, across] of [[oneSide, 1], [otherSide, -1]]) {
+        bar.scale.set(length, 1, MARK_THICKNESS);
+        bar.position.set(0, 0, (across * mark.width) / 2);
+      }
+      for (const [bar, along] of [[frontEnd, 1], [rearEnd, -1]]) {
+        bar.scale.set(MARK_THICKNESS, 1, mark.width + MARK_THICKNESS);
+        bar.position.set((along * (length - MARK_THICKNESS)) / 2, 0, 0);
+      }
+    });
+  }
+
   // fingers: one drags to turn, two pinch to zoom and drag to move
   // mouse: left drag turns, right drag (or Shift + left drag) moves, wheel zooms
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -171,6 +207,7 @@ export function createView(container, world, coveredTop = () => 0) {
         model.position.set(pose.x, BELT_TOP + box.size / 2, pose.z);
         model.rotation.y = -pose.angle;
       }
+      drawMarks(worldNow);
       liftLeavingBoxes();
       controls.update();
       renderer.render(scene, camera);

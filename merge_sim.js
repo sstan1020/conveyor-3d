@@ -18,6 +18,7 @@ const JOINS = [
 ];
 const FEED_CLEAR = 0.35;          // free space the supply leaves between two boxes on one belt
 const GRAZE = 0.001;              // cutting in by less than 1 mm is not a hit
+const BOOKED_COLOUR = 0xff3b30;   // frame of a booked place
 
 const joinPlace = STRAIGHT + (BEND * Math.PI) / 2;    // metres along a branch to the middle of the main line
 const pulses = (metres) => Math.round(metres / PULSE_LENGTH);
@@ -67,12 +68,15 @@ export function createMergeWorld(seed = 1) {
     random,
     // supply of each route: seconds to the next box, then the shortest and the extra random pause.
     // All three together stay under what the joined line can carry, so no branch queues for long.
+    // clear: free space left behind the last box. On the main line it is more than one booked place
+    // needs, like a gap conveyor upstream, also right after a stop.
     feeders: [
-      { timeLeft: 0.5, least: 5, extra: 6 },
+      { timeLeft: 0.5, least: 5, extra: 6, clear: 0.7 },
       { timeLeft: 1.5, least: 5, extra: 7 },
       { timeLeft: 3.0, least: 5, extra: 7 },
     ],
     beltTravel: 0,    // micrometres of the main belt, for the encoder
+    prevBeltTravel: 0,
     io: {
       inputs: { Start: false, Stop: false, B0: false, B1: false, B2: false, Enc: false },
       outputs: {
@@ -90,7 +94,29 @@ export function createMergeWorld(seed = 1) {
   };
 }
 
+// The booked places as flat frames on the main line. A place is the encoder count at which the
+// front of its box reaches the point; the frame starts there and reaches back its length.
+// The frames show what the control believes: if they do not sit on the boxes, the control is wrong.
+export function bookedFrames(world, booked, between = 1) {
+  // pulses counted so far, with the part of a pulse in between, so the frames glide like the belt
+  const travel = world.prevBeltTravel + (world.beltTravel - world.prevBeltTravel) * between;
+  const count = travel / (PULSE_LENGTH * 1e6);
+  return booked.fronts.map((place) => {
+    const front = POINT_X - (place - count) * PULSE_LENGTH - MAIN.from;
+    return {
+      id: place,
+      path: world.path,
+      front,
+      from: Math.max(0, front - booked.length * PULSE_LENGTH),
+      to: Math.min(MAIN.to - MAIN.from, front),
+      width: BOX_WIDTH + 0.18,
+      colour: BOOKED_COLOUR,
+    };
+  }).filter((frame) => frame.to > frame.from);
+}
+
 export function stepMergeWorld(world, dt) {
+  world.prevBeltTravel = world.beltTravel;
   for (const box of world.boxes) box.prevS = box.s;    // the picture glides from prevS to s
   moveBoxes(world, dt);
   countHits(world);
@@ -158,7 +184,7 @@ function stepFeeders(world, dt) {
     feeder.timeLeft = Math.max(0, feeder.timeLeft - dt);
     if (feeder.timeLeft > 0 || !world.io.outputs[`${route.motor}_Run`]) return;
     const s = BOX / 2;
-    if (world.boxes.some((box) => box.route === k && box.s < s + BOX + FEED_CLEAR)) return;
+    if (world.boxes.some((box) => box.route === k && box.s < s + BOX + (feeder.clear ?? FEED_CLEAR))) return;
     world.boxes.push({ id: world.nextBoxId++, route: k, path: route.path, s, prevS: s, size: BOX, width: BOX_WIDTH, hit: false });
     feeder.timeLeft = feeder.least + world.random() * feeder.extra;    // boxes come at uneven times
   });

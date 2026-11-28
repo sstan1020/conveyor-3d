@@ -23,7 +23,7 @@ export function createMergeLogic(distance, freePulses = FREE_PULSES) {
     last: -1,                 // the branch that went last
   };
 
-  return function scan(inputs, outputs) {
+  function scan(inputs, outputs) {
     if (inputs.Start) memory.enabled = true;
     if (inputs.Stop) memory.enabled = false;
 
@@ -59,5 +59,9 @@ export function createMergeLogic(distance, freePulses = FREE_PULSES) {
     outputs.M0_Run = memory.enabled;
     outputs.M0_Speed = SPEED;
     outputs.Lamp_Run = memory.enabled;
-  };
+  }
+
+  // for the picture only: the booked places, each as long as a box and the free space behind it
+  scan.booked = () => ({ fronts: [...memory.places], length: apart });
+  return scan;
 }

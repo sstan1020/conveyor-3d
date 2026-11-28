@@ -21,7 +21,7 @@
     .card, .bar, .table { position: fixed; border-radius: 12px; background: rgba(255, 255, 255, .94);
                           box-shadow: 0 2px 12px rgba(20, 35, 55, .16); }
     .card { left: calc(12px + env(safe-area-inset-left, 0px)); top: calc(12px + env(safe-area-inset-top, 0px));
-            max-width: calc(100vw - 80px); padding: 10px 14px; }
+            max-width: calc(100vw - 80px); box-sizing: border-box; padding: 10px 14px; }    /* clear of the buttons */
     /* top right: an installed app has no reload button of the browser */
     .refresh { position: fixed; z-index: 2; right: calc(12px + env(safe-area-inset-right, 0px));
                top: calc(12px + env(safe-area-inset-top, 0px)); min-width: 48px; min-height: 44px; padding: 0 10px;
@@ -111,9 +111,9 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=12", "app/logic": "./logic.js?v=12", "app/view": "./view.js?v=12",
-                   "app/scl": "./scl.js?v=12", "app/wiring": "./wiring.js?v=12", "app/panel": "./panel.js?v=12",
-                   "app/merge-sim": "./merge_sim.js?v=12", "app/merge-logic": "./merge_logic.js?v=12" } }
+    { "imports": { "app/sim": "./sim.js?v=13", "app/logic": "./logic.js?v=13", "app/view": "./view.js?v=13",
+                   "app/scl": "./scl.js?v=13", "app/wiring": "./wiring.js?v=13", "app/panel": "./panel.js?v=13",
+                   "app/merge-sim": "./merge_sim.js?v=13", "app/merge-logic": "./merge_logic.js?v=13" } }
   </script>
 </head>
 <body>
@@ -127,7 +127,7 @@
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
     <div id="about" class="hint" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 12</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 13</div>
     <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
   <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
@@ -144,6 +144,7 @@
     <button id="stop" class="halt">■ 停止</button>
     <button id="toggleTable">变量表</button>
     <button id="toggleScl">SCL</button>
+    <button id="toggleCells" class="open" hidden>格子</button>
     <button id="share">分享</button>
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
@@ -161,12 +162,12 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=12"></script>
+  <script type="module" src="./main.js?v=13"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=12"></script>
-  <script type="module" src="./update.js?v=12"></script>
-  <script type="module" src="./parts.js?v=12"></script>
-  <script type="module" src="./install.js?v=12"></script>
+  <script type="module" src="./share.js?v=13"></script>
+  <script type="module" src="./update.js?v=13"></script>
+  <script type="module" src="./parts.js?v=13"></script>
+  <script type="module" src="./install.js?v=13"></script>
 </body>
 </html>

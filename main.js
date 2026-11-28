@@ -2,7 +2,7 @@
 // Every screen frame: run the scans that are due, then draw.
 import { SCAN, createWorld, stepWorld } from 'app/sim';
 import { createLogic } from 'app/logic';
-import { createMergeWorld, stepMergeWorld, DISTANCES } from 'app/merge-sim';
+import { createMergeWorld, stepMergeWorld, bookedFrames, DISTANCES } from 'app/merge-sim';
 import { createMergeLogic } from 'app/merge-logic';
 import { createView } from 'app/view';
 import { stoppedScan } from 'app/wiring';
@@ -31,8 +31,10 @@ const SAMPLES = {
     step: stepMergeWorld,
     makeLogic: () => createMergeLogic(DISTANCES),
     programName: '汇流演示逻辑',
-    about: '支线箱子等到空位才放行，两条支线轮流',
+    about: '支线箱子等到空位才放行，两条支线轮流 · 红框是订好的位置',
     scl: false,
+    // flat frames on the belt: the places the control has booked
+    frames: (w, scan, between) => (scan.booked ? bookedFrames(w, scan.booked(), between) : []),
     counts: (w) => `已出线 ${w.delivered} 个 · 撞车 ${w.collisions} 次`,
     names: {
       Start: '开始按钮', Stop: '停止按钮', B0: '主线光电（合流前）', B1: '支线 1 等待光电', B2: '支线 2 等待光电',
@@ -78,6 +80,13 @@ about.textContent = sample.about;
 about.hidden = !sample.about;
 document.getElementById('toggleScl').hidden = !sample.scl;
 for (const part of document.querySelectorAll('.sclKey')) part.hidden = !sample.scl;
+const cellsButton = document.getElementById('toggleCells');    // shows or hides the frames
+cellsButton.hidden = !sample.frames;
+let showFrames = true;
+cellsButton.addEventListener('click', () => {
+  showFrames = !showFrames;
+  cellsButton.classList.toggle('open', showFrames);
+});
 
 // run the first 45 s before showing anything, so a visitor does not meet an empty line
 for (let i = 0; i < 45 / SCAN; i++) plcScan();
@@ -192,6 +201,7 @@ function frame(now) {
     plcScan();
     due -= SCAN;
   }
+  world.marks = sample.frames && showFrames ? sample.frames(world, programScan, due / SCAN) : [];
   view.draw(world, due / SCAN);
   showNumbers();
   requestAnimationFrame(frame);
