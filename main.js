@@ -117,8 +117,9 @@ if (sample.scl) {
     panel: scl,
     table: world.io,
     makeDemoScan: sample.makeLogic,
-    useDemo: () => { programScan = sample.makeLogic(); programName = sample.programName; },
-    useBlock: (scan, name) => { programScan = scan; programName = name; },
+    // data-own-program tells update.js not to reload by itself while a loaded block is running
+    useDemo: () => { programScan = sample.makeLogic(); programName = sample.programName; delete document.body.dataset.ownProgram; },
+    useBlock: (scan, name) => { programScan = scan; programName = name; document.body.dataset.ownProgram = 'yes'; },
   });
 }
 

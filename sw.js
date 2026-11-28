@@ -6,7 +6,7 @@ const VERSION = `sim3d-v${V}`;
 
 const FILES = [
   './', './manifest.webmanifest',
-  ...['main', 'sim', 'logic', 'view', 'scl', 'wiring', 'panel', 'merge_sim', 'merge_logic', 'install']
+  ...['main', 'sim', 'logic', 'view', 'scl', 'wiring', 'panel', 'merge_sim', 'merge_logic', 'share', 'update', 'install']
     .map((name) => `./${name}.js?v=${V}`),
   `./demo/FB_Demo_Line.scl?v=${V}`,
   './lib/three.module.min.js', './lib/OrbitControls.js',
@@ -38,6 +38,8 @@ self.addEventListener('fetch', (event) => {
   // only this app's own files; the lab pages of the PC stay outside
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith(mine) || url.pathname.startsWith(`${mine}lab/`)) return;
+  // update.js asks what is published now: that question goes straight to the server and is not stored
+  if (url.searchParams.has('check')) return;
 
   event.respondWith((async () => {
     const store = await caches.open(VERSION);

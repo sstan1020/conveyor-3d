@@ -94,10 +94,11 @@ export function createView(container, world, coveredTop = () => 0) {
     });
   }
 
-  // fingers: one drags to turn, two pinch to zoom (mouse: drag and wheel)
+  // fingers: one drags to turn, two pinch to zoom and drag to move
+  // mouse: left drag turns, right drag (or Shift + left drag) moves, wheel zooms
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.enablePan = false;                      // the line cannot be pushed out of sight
+  controls.screenSpacePanning = false;             // moving slides over the floor, like a map
   controls.maxPolarAngle = Math.PI / 2 - 0.1;      // never under the floor
   controls.minDistance = 3;
   let userHasMoved = false;
@@ -122,6 +123,9 @@ export function createView(container, world, coveredTop = () => 0) {
     wasTall = tall;
     const distance = fitCamera(camera, important, controls.target, (height - BUTTON_STRIP) / height, world.tallTurn);
     controls.maxDistance = distance * 2.5;
+    // the point looked at stays within half the size of the line, so the line cannot be moved out of reach
+    controls.cursor.copy(controls.target);
+    controls.maxTargetRadius = important.getSize(new THREE.Vector3()).length() / 2;
     controls.update();
   }
   window.addEventListener('resize', resize);

@@ -21,7 +21,11 @@
     .card, .bar, .table { position: fixed; border-radius: 12px; background: rgba(255, 255, 255, .94);
                           box-shadow: 0 2px 12px rgba(20, 35, 55, .16); }
     .card { left: calc(12px + env(safe-area-inset-left, 0px)); top: calc(12px + env(safe-area-inset-top, 0px));
-            max-width: calc(100vw - 52px); padding: 10px 14px; }
+            max-width: calc(100vw - 80px); padding: 10px 14px; }
+    /* top right: an installed app has no reload button of the browser */
+    .refresh { position: fixed; z-index: 2; right: calc(12px + env(safe-area-inset-right, 0px));
+               top: calc(12px + env(safe-area-inset-top, 0px)); min-width: 48px; min-height: 44px; padding: 0 10px;
+               font-size: 14px; background: rgba(255, 255, 255, .94); box-shadow: 0 2px 12px rgba(20, 35, 55, .16); }
     .card h1 { margin: 0 0 4px; font-size: 17px; }
     .samples { display: flex; gap: 6px; margin: 4px 0 6px; }    /* the two samples */
     .samples a { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 12px;
@@ -30,13 +34,21 @@
     .samples a[aria-current] { background: #1d2733; color: #fff; }
     #readout { font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
     .hint { font-size: 12px; line-height: 1.5; color: #5d6b7d; }
-    @media (pointer: coarse), (max-width: 600px) { .keys { display: none; } }    /* no keyboard, or too narrow */
+    .touch { display: none; }
+    @media (pointer: coarse), (max-width: 600px) { .keys { display: none; } .touch { display: inline; } }    /* no keyboard, or too narrow */
     .bar { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
            display: flex; gap: 8px; padding: 8px; white-space: nowrap; width: max-content;
            max-width: calc(100vw - 8px); box-sizing: border-box; }
     .bar button { flex: 1 1 auto; min-width: 44px; }    /* wide enough for a finger */
-    @media (min-width: 361px) { .bar button { min-width: 76px; } }
-    @media (max-width: 360px) { .bar { gap: 5px; padding: 6px; } .bar button { padding: 0 6px; font-size: 14px; } }
+    @media (min-width: 480px) { .bar button { min-width: 76px; } }
+    @media (max-width: 479px) { .bar { gap: 6px; padding: 7px; } .bar button { padding: 0 8px; } }    /* five buttons */
+    @media (max-width: 374px) { .bar { gap: 5px; padding: 6px; } .bar button { padding: 0 6px; font-size: 14px; } }
+    /* a short answer after pressing a button */
+    .toast { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%);
+             bottom: calc(86px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 24px);
+             box-sizing: border-box; padding: 12px 16px; border-radius: 12px; background: #1d2733; color: #fff;
+             font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+             box-shadow: 0 2px 12px rgba(20, 35, 55, .3); }
     button { min-height: 46px; min-width: 76px; padding: 0 10px; border: 0; border-radius: 9px; cursor: pointer;
              font: inherit; font-size: 16px; font-weight: 600; background: #e5eaf1; color: #1d2733;
              touch-action: manipulation; user-select: none; -webkit-user-select: none; }
@@ -76,12 +88,17 @@
     .install button { flex: none; min-width: 0; min-height: 40px; font-size: 14px; }
     #installClose { min-width: 44px; min-height: 44px; padding: 0; background: transparent; color: #c3cdd9; }
     .table:not([hidden]) ~ .install { display: none; }    /* an open list covers the same place */
+    .update { position: fixed; z-index: 6; right: calc(12px + env(safe-area-inset-right, 0px)); top: 50%;
+              width: min(220px, calc(100vw - 24px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 8px;
+              padding: 12px 14px; border-radius: 12px; background: #1d2733; color: #fff; font-size: 14px; line-height: 1.5;
+              box-shadow: 0 2px 12px rgba(20, 35, 55, .3); }
+    .update button { min-height: 44px; }
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=10", "app/logic": "./logic.js?v=10", "app/view": "./view.js?v=10",
-                   "app/scl": "./scl.js?v=10", "app/wiring": "./wiring.js?v=10", "app/panel": "./panel.js?v=10",
-                   "app/merge-sim": "./merge_sim.js?v=10", "app/merge-logic": "./merge_logic.js?v=10" } }
+    { "imports": { "app/sim": "./sim.js?v=11", "app/logic": "./logic.js?v=11", "app/view": "./view.js?v=11",
+                   "app/scl": "./scl.js?v=11", "app/wiring": "./wiring.js?v=11", "app/panel": "./panel.js?v=11",
+                   "app/merge-sim": "./merge_sim.js?v=11", "app/merge-logic": "./merge_logic.js?v=11" } }
   </script>
 </head>
 <body>
@@ -95,9 +112,10 @@
     <div id="readout">加载中…</div>
     <div id="programName" class="hint">程序：演示逻辑</div>
     <div id="about" class="hint" hidden></div>
-    <div class="hint">单指拖动旋转 · 双指缩放 · 版本 10</div>
-    <div class="hint keys">键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
+    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 11</div>
+    <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
   </div>
+  <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
   <div id="table" class="table" hidden></div>
   <div id="scl" class="table" hidden></div>
   <div id="install" class="install" hidden>
@@ -110,14 +128,23 @@
     <button id="stop" class="halt">■ 停止</button>
     <button id="toggleTable">变量表</button>
     <button id="toggleScl">SCL</button>
+    <button id="share">分享</button>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <!-- only shown when the page may not reload by itself, see update.js -->
+  <div id="update" class="update" hidden>
+    <span>有新版本。更新后要重新载入你的 SCL。</span>
+    <button id="updateButton" class="go">更新</button>
   </div>
 
   <script>
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
   </script>
-  <script type="module" src="./main.js?v=10"></script>
-  <!-- on its own: the install hint still works if the 3D part fails -->
-  <script type="module" src="./install.js?v=10"></script>
+  <script type="module" src="./main.js?v=11"></script>
+  <!-- on their own: updating, sharing and the install hint still work if the 3D part fails -->
+  <script type="module" src="./update.js?v=11"></script>
+  <script type="module" src="./share.js?v=11"></script>
+  <script type="module" src="./install.js?v=11"></script>
 </body>
 </html>
