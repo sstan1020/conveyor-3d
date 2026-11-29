@@ -176,10 +176,10 @@ const PRECEDENCE = {
 };
 
 class Parser {
-  constructor(tokens) {
+  constructor(tokens, udts = new Map()) {
     this.t = tokens;
     this.p = 0;
-    this.udts = new Map();
+    this.udts = udts;    // the named types, shared by all files of one program
   }
 
   get cur() { return this.t[this.p]; }
@@ -198,17 +198,40 @@ class Parser {
 
   // ----- declarations
 
-  parseHeader() {
-    while (this.isId('TYPE')) {
-      this.p++;
-      const typeName = this.next().v;
-      if (this.isId('VERSION')) { this.p++; this.eatOp(':'); this.p++; }
-      const type = this.parseType('TYPE', []);
-      type.name = typeName;    // a named type remembers its name, so TypeOf can tell it
-      if (this.isOp(';')) this.p++;
-      this.eatId('END_TYPE');
-      this.udts.set(typeName.toLowerCase(), type);
+  // one file: its named types, and its function blocks added to `blocks`
+  parseFile(blocks) {
+    while (this.cur.k !== 'eof') {
+      if (this.isId('TYPE')) this.parseTypeBlock();
+      else if (this.isId('FUNCTION_BLOCK')) {
+        const block = this.parseHeader();
+        block.body = this.parseBody();
+        if (this.isId('END_FUNCTION_BLOCK')) this.p++;
+        blocks.push(block);
+      } else if (this.isId('ORGANIZATION_BLOCK') || this.isId('FUNCTION')) {
+        throw this.err(`${this.cur.v.toUpperCase()} cannot be read: only FUNCTION_BLOCK (call the blocks from one main FUNCTION_BLOCK)`);
+      } else if (this.isId('DATA_BLOCK')) {
+        while (this.cur.k !== 'eof' && !this.isId('END_DATA_BLOCK')) this.p++;    // data blocks are passed over
+        if (this.cur.k !== 'eof') this.p++;
+      } else if (blocks.length === 0) {
+        throw this.err('expected FUNCTION_BLOCK');
+      } else this.p++;    // whatever follows a block is passed over
     }
+  }
+
+  parseTypeBlock() {
+    this.p++;
+    while (this.cur.k === 'attr') this.p++;
+    const typeName = this.next().v;
+    while (this.cur.k === 'attr') this.p++;
+    if (this.isId('VERSION')) { this.p++; this.eatOp(':'); this.p++; }
+    const type = this.parseType('TYPE', []);
+    type.name = typeName;    // a named type remembers its name, so TypeOf can tell it
+    if (this.isOp(';')) this.p++;
+    this.eatId('END_TYPE');
+    this.udts.set(typeName.toLowerCase(), type);
+  }
+
+  parseHeader() {
     this.eatId('FUNCTION_BLOCK');
     const fb = { name: this.next().v, version: '', sections: [] };
     while (!this.isKw('BEGIN')) {
@@ -314,7 +337,8 @@ class Parser {
     const udt = nameToken.quoted ? this.udts.get(nameToken.v.toLowerCase()) : undefined;
     if (udt) return udt;
     if (this.isOp('[')) this.skipBalanced();
-    return { kind: 'base', name: nameToken.v };
+    // a quoted name may be a type or a block that comes later: filled in once everything is read
+    return { kind: 'base', name: nameToken.v, quoted: nameToken.quoted };
   }
 
   // ----- expressions
@@ -707,19 +731,126 @@ function systemBlock(name) {
 
 // ===================================================================== program
 
+// the blocks a declared type holds instances of (also inside structs and arrays)
+function blocksIn(type, found, seen = new Set()) {
+  if (!type || seen.has(type)) return found;
+  seen.add(type);
+  if (type.kind === 'fb') found.add(type.fb);
+  else if (type.kind === 'struct') for (const member of type.members) blocksIn(member.type, found, seen);
+  else if (type.kind === 'array' || type.kind === 'ref') blocksIn(type.elem, found, seen);
+  return found;
+}
+
+// names used before they were read are filled in: a named type, or a block used as an instance
+function link(udts, programs) {
+  const blocks = new Map(programs.map((p) => [p.name.toLowerCase(), p]));
+  const done = new Set();
+  const fill = (type) => {
+    if (done.has(type)) return;
+    done.add(type);
+    if (type.kind === 'base' && type.quoted) {
+      const udt = udts.get(type.name.toLowerCase());
+      if (udt) { fill(udt); Object.assign(type, udt); return; }
+      const block = blocks.get(type.name.toLowerCase());
+      if (block) { type.kind = 'fb'; type.fb = block; }
+    } else if (type.kind === 'struct') for (const member of type.members) fill(member.type);
+    else if (type.kind === 'array' || type.kind === 'ref') fill(type.elem);
+  };
+  for (const udt of udts.values()) fill(udt);
+  for (const program of programs) for (const d of program.decls) fill(d.type);
+}
+
+// a call whose block is not there is told when the files are loaded, not first while running
+function checkCalls(programs) {
+  const typeOf = (program, target) => {
+    let type = program.vars.get(target.key)?.type;
+    for (const sel of target.sel) {
+      type = sel.field === undefined ? type?.elem : type?.kind === 'struct' ? type.members.find((m) => m.key === sel.field)?.type : undefined;
+    }
+    return type;
+  };
+  for (const program of programs) {
+    const visit = (node) => {
+      if (Array.isArray(node)) { node.forEach(visit); return; }
+      if (!node || typeof node !== 'object') return;
+      if (node.k === 'instancecall') {
+        const type = typeOf(program, node.target);
+        if (type?.kind === 'base' && type.quoted) {
+          throw new SclError(`${program.name} 要调用 FB "${type.name}"：请把它的文件一起选上`, node.line);
+        }
+        if (!program.vars.has(node.target.key)) {
+          throw new SclError(`${program.name} 调用了 "${node.target.name}"，它不是本块声明的实例（全局背景 DB 还读不了，请在主 FB 的 VAR 里声明实例）`, node.line);
+        }
+      }
+      for (const value of Object.values(node)) visit(value);
+    };
+    visit(program.body);
+  }
+}
+
+// the main block: the one no other block uses. Its list of used blocks, directly and further down.
+function mainBlock(programs) {
+  const uses = new Map(programs.map((p) => {
+    const found = new Set();
+    for (const d of p.decls) blocksIn(d.type, found);
+    return [p, found];
+  }));
+  const walk = (program, path, reached) => {
+    if (path.includes(program)) throw new SclError(`the blocks hold each other in a circle: ${[...path, program].map((p) => p.name).join(' -> ')}`);
+    for (const used of uses.get(program)) {
+      reached.add(used);
+      walk(used, [...path, program], reached);
+    }
+    return reached;
+  };
+  for (const program of programs) walk(program, [], new Set());
+  const taken = new Set([...uses.values()].flatMap((set) => [...set]));
+  const tops = programs.filter((p) => !taken.has(p));
+  if (tops.length !== 1) {
+    throw new SclError(`有 ${tops.length} 个 FB 没有被别的 FB 调用（${tops.map((p) => p.name).join('、')}）。需要一个主 FB：在 VAR 里声明它们并调用`);
+  }
+  tops[0].calls = [...walk(tops[0], [], new Set())].map((p) => p.name);
+  return tops[0];
+}
+
 export class FbProgram {
   static compile(text) {
-    const parser = new Parser(tokenize(text));
-    const header = parser.parseHeader();
-    const program = new FbProgram();
-    program.name = header.name;
-    program.version = header.version;
-    program.body = parser.parseBody();
-    program.decls = header.sections.flatMap((section) => section.vars);
-    program.vars = new Map(program.decls.map((d) => [d.key, d]));
-    program.consts = new Map();
-    for (const d of program.decls) if (d.mods.includes('CONSTANT')) program.consts.set(d.key, program.evalConst(d.init));
-    return program;
+    return FbProgram.compileFiles([{ name: '', text }]);
+  }
+
+  // files: { name, text } each; they may hold types and any number of function blocks. Returns the
+  // main block; the others are the ones it declares instances of.
+  static compileFiles(files) {
+    const udts = new Map();
+    const parsed = [];
+    for (const file of files) {
+      try {
+        new Parser(tokenize(file.text), udts).parseFile(parsed);
+      } catch (error) {
+        if (files.length > 1 && file.name) error.message = `${file.name}: ${error.message}`;
+        throw error;
+      }
+    }
+    if (parsed.length === 0) throw new SclError('no FUNCTION_BLOCK found');
+    const names = new Set();
+    const programs = parsed.map((block) => {
+      if (names.has(block.name.toLowerCase())) throw new SclError(`the block ${block.name} is there twice`);
+      names.add(block.name.toLowerCase());
+      const program = new FbProgram();
+      program.name = block.name;
+      program.version = block.version;
+      program.body = block.body;
+      program.decls = block.sections.flatMap((section) => section.vars);
+      program.vars = new Map(program.decls.map((d) => [d.key, d]));
+      program.calls = [];
+      program.consts = new Map();
+      for (const d of program.decls) if (d.mods.includes('CONSTANT')) program.consts.set(d.key, program.evalConst(d.init));
+      return program;
+    });
+    link(udts, programs);
+    checkCalls(programs);
+    return programs.length === 1 && blocksIn({ kind: 'struct', members: programs[0].decls }, new Set()).size === 0
+      ? programs[0] : mainBlock(programs);
   }
 
   evalConst(e) {
@@ -735,6 +866,12 @@ export class FbProgram {
       return out;
     }
     if (type.kind === 'ref') return null;
+    if (type.kind === 'fb') {    // an instance of another block: its own memory, marked with the block
+      const inner = type.fb.newInstance();
+      inner.set('$type', 'FB');
+      inner.set('$fb', type.fb);
+      return inner;
+    }
     if (type.kind === 'array') {
       const lo = Number(toLong(this.evalConst(type.lo)));
       const hi = Number(toLong(this.evalConst(type.hi)));
@@ -1122,11 +1259,55 @@ class Machine {
     }
   }
 
-  // timers, counters and edge detectors
+  // a call of one of the loaded blocks: inputs go in, the caller's own variables are handed to the
+  // IN_OUTs (what the block changes, the caller sees), it runs once, outputs come out
+  callUserBlock(block, s) {
+    const program = block.get('$fb');
+    const given = new Map();
+    for (const arg of s.args) {
+      if (arg.name === null) throw new SclError(`call of ${program.name}: every parameter needs its name`, s.line);
+      const d = program.vars.get(arg.name.toLowerCase());
+      const fits = arg.dir === '=>' ? d?.section === 'VAR_OUTPUT' : d?.section === 'VAR_INPUT' || d?.section === 'VAR_IN_OUT';
+      if (!fits) throw new SclError(`${program.name} has no ${arg.dir === '=>' ? 'output' : 'input'} ${arg.name}`, s.line);
+      given.set(d.key, arg);
+    }
+    const handed = [];
+    for (const d of program.decls) {
+      const arg = given.get(d.key);
+      if (d.section === 'VAR_IN_OUT') {
+        if (!arg || arg.e.k !== 'var') throw new SclError(`${program.name}: the IN_OUT ${d.name} needs a variable`, s.line);
+        block.set(d.key, this.read(arg.e));
+        handed.push([d.key, arg.e]);
+      } else if (d.section === 'VAR_INPUT' && arg) {    // an input left out keeps its last value
+        const value = this.eval(arg.e);
+        block.set(d.key, typeof block.get(d.key) === 'number' && typeof value === 'bigint' ? Number(value) : copyValue(value));
+      }
+    }
+    try {
+      program.run(block, this.context);
+    } catch (error) {
+      if (error instanceof SclError && !error.block) {    // say in which block it happened
+        error.block = program.name;
+        error.message = `${program.name}: ${error.message}`;
+      }
+      throw error;
+    }
+    this.context.line = s.line;
+    for (const [key, e] of handed) this.write(e, block.get(key));
+    for (const arg of s.args) if (arg.dir === '=>') this.write(arg.e, copyValue(block.get(arg.name.toLowerCase())));
+  }
+
+  // calls of an instance: a loaded block, or a timer, counter or edge detector
   callBlock(s) {
     const block = this.read(s.target);
     const type = isStruct(block) ? block.get('$type') : undefined;
-    if (!type) throw new SclError('unsupported function-block call #' + s.target.name, s.line);
+    if (!type) {
+      throw new SclError(`调用不了 #${s.target.name}：如果它是一个 FB，请把它的文件一起选上`, s.line);
+    }
+    if (type === 'FB') {
+      this.callUserBlock(block, s);
+      return;
+    }
     for (const arg of s.args) if (arg.dir === ':=') block.set(arg.name.toLowerCase(), this.eval(arg.e));
 
     const get = (key) => block.get(key);

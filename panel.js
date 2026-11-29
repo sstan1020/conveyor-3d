@@ -41,7 +41,7 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock, 
   const back = element('button', '换回演示');
   back.hidden = true;
   actions.append(choose, back, fileInput);
-  const privacy = element('div', '文件只在本机读取，不上传', 'note');
+  const privacy = element('div', '几个 FB 和它们的类型可以一起选。文件只在本机读取，不上传', 'note');
   const message = element('div', undefined, 'error');
   message.hidden = true;
   const editor = element('div');
@@ -67,9 +67,10 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock, 
     message.hidden = true;
     const driven = Object.keys(wiring.outputs).length;
     useBlock(createSclScan(program, wiring, makeDemoScan()), `${program.name} V${program.version}`);
+    const others = program.calls.length ? `，调用 ${program.calls.join('、')}` : '';
     status.textContent = driven
-      ? `运行中：${program.name} V${program.version}（控制 ${driven} 个输出）`
-      : `${program.name} V${program.version}：还没有接输出`;
+      ? `运行中：${program.name} V${program.version}（控制 ${driven} 个输出${others}）`
+      : `${program.name} V${program.version}：还没有接输出${others}`;
     back.hidden = false;
   }
 
@@ -153,11 +154,11 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock, 
     editor.append(element('div', '改接线后 FB 从头运行', 'note'));
   }
 
-  function load(text) {
+  function load(files) {
     let next;
     let nextPlaces;
     try {
-      next = FbProgram.compile(text);
+      next = FbProgram.compileFiles(files);
       nextPlaces = blockPlaces(next);
     } catch (error) {
       showError(`读不了这个程序：${error.message}`);
@@ -179,14 +180,9 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock, 
 
   choose.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', async () => {
-    const texts = await Promise.all([...fileInput.files].map((file) => file.text()));
+    const files = await Promise.all([...fileInput.files].map(async (file) => ({ name: file.name, text: (await file.text()).replace(/^﻿/, '') })));
     fileInput.value = '';
-    if (!texts.length) return;
-    // files with only types go first, the file with the block goes last
-    const clean = texts.map((text) => text.replace(/^﻿/, ''));
-    const hasBlock = (text) => /^\s*FUNCTION_BLOCK\b/m.test(text);
-    if (clean.filter(hasBlock).length > 1) { showError('一次只能载入一个 FB（可以同时选它用到的类型文件）。'); return; }
-    load([...clean.filter((t) => !hasBlock(t)), ...clean.filter(hasBlock)].join('\n'));
+    if (files.length) load(files);
   });
 
   back.addEventListener('click', () => {
