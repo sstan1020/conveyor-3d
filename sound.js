@@ -227,10 +227,7 @@ export const EFFECTS = {
   pick: (t) => { blip(t, 'sine', 300, 1200, 0.16, 0.3); swish(t + 0.05, 900, 3000, 0.18, 0.1); },
   out: (t) => blip(t, 'triangle', pick([392, 440, 523]), 660, 0.14, 0.18),
   hit: (t) => { swish(t, 1800, 120, 0.45, 0.7); blip(t, 'sine', 140, 38, 0.4, 0.8); blip(t + 0.03, 'sawtooth', 96, 60, 0.25, 0.2); },
-  add: (t) => { blip(t, 'triangle', 262, 524, 0.08, 0.3); swish(t + 0.05, 2500, 5000, 0.06, 0.12); },
   remove: (t) => { blip(t, 'sine', 240, 70, 0.18, 0.4); },
-  undo: (t) => swish(t, 2600, 500, 0.22, 0.18),
-  warn: (t) => { blip(t, 'sawtooth', 160, 150, 0.12, 0.2); blip(t + 0.16, 'sawtooth', 160, 150, 0.16, 0.2); },
   open: (t) => [523, 659, 784, 1047].forEach((hz, i) => blip(t + i * 0.055, 'sine', hz, hz, 0.22, 0.14)),
   message: (t) => { blip(t, 'sine', 1047, 1047, 0.12, 0.16); blip(t + 0.1, 'sine', 1568, 1568, 0.22, 0.12); },
 };
@@ -278,7 +275,7 @@ addEventListener('sim3d-frame', (event) => {
 });
 
 // buttons, and the messages the page shows
-const BUTTON_EFFECTS = { addStraight: 'add', addCurve: 'add', addEye: 'add', undo: 'undo', openParts: 'open' };
+const BUTTON_EFFECTS = { openParts: 'open' };
 document.addEventListener('click', (event) => {
   const pressed = event.target.closest?.('button, a');
   if (!pressed) return;
@@ -286,7 +283,6 @@ document.addEventListener('click', (event) => {
   setTimeout(() => effect(name), 0);    // after the button has done its work (it may switch sound on)
 }, true);
 addEventListener('sim3d-say', () => effect('message'));
-addEventListener('sim3d-warn', () => effect('warn'));
 
 // ----- starting, background, panel -----
 

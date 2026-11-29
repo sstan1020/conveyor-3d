@@ -16,8 +16,7 @@ const SELECTED = 0xff9f1a;   // frame of the part being edited
 const EYE_ON = 0x19d267;     // light beam of a blocked photo eye
 const EYE_OFF = 0xc9453c;
 const READER_OFF = 0x3b82c4; // beam of a box reader that sees nothing
-const SWITCH_ON = 0xff9f1a;  // arrow of a divert switch that sends the next box off
-const SWITCH_OFF = 0xf1efe8; // ... and straight on
+const SWITCH_ON = '#ff9f1a';  // name plate of a divert switch that sends the next box off
 // box colours by the number a box reader tells: [body, edges]
 const BOX_LOOKS = { 1: [0xd9453a, 0x6d150e], 2: [0x3a7bd0, 0x10335f], 3: [0x4ca34c, 0x1a4a1a], 4: [0xf0c419, 0x7a5f00],
   5: [0x9b59d0, 0x4b1f70], 6: [0x22b3c2, 0x0b5560] };
@@ -46,7 +45,7 @@ export function createView(container, world, coveredTop = () => 0) {
   const important = new THREE.Box3();    // everything the camera has to keep in sight
   const frames = new Map();    // motor id -> material of its frame
   const beams = new Map();     // sensor id -> { beam, posts }: the materials that change colour
-  const switches = [];         // divert switches: { name, straight, away } arrows on the belt
+  const switches = [];         // divert switches: { name, plain, turned } name plates
   let machine = null;          // everything that belongs to one machine, replaced as a whole
 
   function buildMachine() {
@@ -85,14 +84,14 @@ export function createView(container, world, coveredTop = () => 0) {
     }
     for (const divert of world.diverts ?? []) {
       // the eye just before the parting place, named like the switch
-      const { model, ...parts } = buildSensor(world.path, { id: divert.name, at: divert.leaveS - SWITCH_EYE_BEFORE });
+      const { model, plate, ...parts } = buildSensor(world.path, { id: divert.name, at: divert.leaveS - SWITCH_EYE_BEFORE });
       machine.add(model);
       beams.set(`${divert.name}_At`, parts);
-      // two arrows on the belt after the parting place: the one that shows is the way the next box goes
-      const straight = arrowOn(world.path, divert.leaveS + 0.15, SWITCH_OFF);
-      const away = arrowOn(divert.way, divert.leaveS + 0.55, SWITCH_ON);
-      machine.add(straight, away);
-      switches.push({ name: divert.name, straight, away });
+      // the switch shows on its name plate: orange while the next box turns off
+      const turned = namePlate(divert.name, SWITCH_ON);
+      turned.position.copy(plate.position);
+      model.add(turned);
+      switches.push({ name: divert.name, plain: plate, turned });
       if (divert.stopPlate) {
         const endPose = poseOnPath(divert.way, pathLength(divert.way) + 0.045);
         const plate = block(0.08, 0.34, BELT_WIDTH, 0xd9362b);
@@ -197,6 +196,12 @@ export function createView(container, world, coveredTop = () => 0) {
   // fingers: one drags to turn, two pinch to zoom and drag to move
   // mouse: left drag turns, right drag (or Shift + left drag) moves, wheel zooms
   const controls = new OrbitControls(camera, renderer.domElement);
+  // Drawing is the costly part, so a picture that would look the same is not drawn again.
+  // stale: the size or the middle of the picture changed. shownKey: what the last drawing showed.
+  let stale = true;
+  let shownKey = '';
+  let shownAt = 0;
+  const AT_LEAST_EVERY = 1000;    // milliseconds: drawn anyway, should a change ever go unnoticed
   controls.enableDamping = true;
   controls.screenSpacePanning = false;             // moving slides over the floor, like a map
   controls.maxPolarAngle = Math.PI / 2 - 0.1;      // never under the floor
@@ -240,6 +245,29 @@ export function createView(container, world, coveredTop = () => 0) {
     }
     camera.setViewOffset(width, height, side() / 2, strip() / 2 - down, width, height);
     camera.updateProjectionMatrix();
+    stale = true;
+  }
+
+  // everything on the picture that can change, in one line: the same line = the same picture
+  function pictureKey() {
+    // The camera is read here itself: the controls' own 'change' event keeps quiet about the small
+    // last steps of the glide after a turn, which together are more than a pixel
+    const { position: eye, quaternion: look } = camera;
+    // (9 places: thin floor lines and shadow edges change with the smallest move of the camera)
+    let key = [eye.x, eye.y, eye.z, look.x, look.y, look.z, look.w].map((v) => v.toFixed(9)).join();
+    for (const { material } of frames.values()) key += `,${material.color.getHex()}`;
+    for (const { beam, posts } of beams.values()) key += `,${beam.color.getHex()},${posts[0].color.getHex()}`;
+    for (const { turned } of switches) key += turned.visible ? 'T' : 'F';
+    for (const [id, { position, rotation, userData }] of boxModels) {
+      key += `;${id},${position.x.toFixed(4)},${position.z.toFixed(4)},${rotation.y.toFixed(4)},${userData.hit ? 1 : 0}`;
+    }
+    for (const mark of markPool) {
+      if (!mark.visible) continue;
+      const [longBar, , endBar] = mark.children;
+      const { x, y, z } = mark.position;
+      key += `|${x.toFixed(4)},${y.toFixed(4)},${z.toFixed(4)},${mark.rotation.y.toFixed(4)},${longBar.scale.x.toFixed(4)},${endBar.scale.z.toFixed(4)},${longBar.material.color.getHex()}`;
+    }
+    return key;
   }
 
   // the part of the screen the line may use: [height, width] as shares of the whole
@@ -299,8 +327,13 @@ export function createView(container, world, coveredTop = () => 0) {
       renderer.forceContextLoss();    // a browser allows only a few 3D drawings at once
       renderer.domElement.remove();
     },
-    // the picture that is on screen now; call it straight after draw()
-    picture: () => renderer.domElement.toDataURL('image/png'),
+    // the picture as a PNG; call it straight after draw()
+    picture() {
+      renderer.render(scene, camera);    // a PNG can only be taken in the same step as a drawing
+      return renderer.domElement.toDataURL('image/png');
+    },
+    // for checking: how many pictures have been drawn so far
+    drawings: () => renderer.info.render.frame,
     // shows another machine; a viewer who has turned the picture keeps that angle
     setWorld(next) {
       scene.remove(machine);
@@ -348,9 +381,9 @@ export function createView(container, world, coveredTop = () => 0) {
         beam.color.setHex(on ? EYE_ON : beam.userData.off ?? EYE_OFF);
         for (const post of posts) post.color.setHex(on ? EYE_ON : post.userData.base);
       }
-      for (const { name, straight, away } of switches) {
-        away.visible = Boolean(worldNow.io.outputs[name]);
-        straight.visible = !away.visible;
+      for (const { name, plain, turned } of switches) {
+        turned.visible = Boolean(worldNow.io.outputs[name]);
+        plain.visible = !turned.visible;
       }
       matchBoxModels(worldNow.boxes);
       for (const box of worldNow.boxes) {
@@ -367,9 +400,16 @@ export function createView(container, world, coveredTop = () => 0) {
         model.rotation.y = -pose.angle;
       }
       drawMarks(worldNow);
+      const lifting = leaving.length > 0;    // asked first: the last step of a lift removes the box
       liftLeavingBoxes();
       controls.update();
+      const key = pictureKey();
+      const now = performance.now();
+      if (!stale && !lifting && key === shownKey && now - shownAt < AT_LEAST_EVERY) return;
       renderer.render(scene, camera);
+      stale = false;
+      shownKey = key;
+      shownAt = now;
     },
   };
 }
@@ -490,12 +530,12 @@ function barAlongPath(path, from, to, side, width, bottom, top, color) {
 }
 
 // A small name plate that always faces the viewer.
-function namePlate(text) {
+function namePlate(text, background = '#ffffff') {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 72;
   const pen = canvas.getContext('2d');
-  pen.fillStyle = '#ffffff';
+  pen.fillStyle = background;
   pen.fillRect(0, 0, 128, 72);
   pen.fillStyle = '#1d2733';
   pen.font = 'bold 44px system-ui, sans-serif';
@@ -577,20 +617,6 @@ function buildConveyor(sharedPath, conveyor) {
   return { model, frame: frameBar.material };
 }
 
-// a flat arrow on the belt, pointing along the way at s
-function arrowOn(path, s, colour) {
-  const pose = poseOnPath(path, s);
-  const shape = new THREE.Shape();
-  for (const [i, [x, y]] of [[0.3, 0], [0.02, 0.17], [0.02, 0.06], [-0.3, 0.06], [-0.3, -0.06], [0.02, -0.06], [0.02, -0.17]].entries()) {
-    if (i) shape.lineTo(x, y);
-    else shape.moveTo(x, y);
-  }
-  const arrow = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide }));
-  arrow.rotation.set(-Math.PI / 2, 0, -pose.angle);
-  arrow.position.set(pose.x, BELT_TOP + 0.012, pose.z);
-  return arrow;
-}
-
 // a photo eye, or with reader = true a box reader: the same beam, with a reading head above
 function buildSensor(path, sensor, reader = false) {
   const model = new THREE.Group();
@@ -627,7 +653,7 @@ function buildSensor(path, sensor, reader = false) {
   plate.position.set(...beside(pose, -(reach + 0.15), BELT_TOP + (reader ? 1.06 : 0.62)));
   model.add(plate);
 
-  return { model, beam: beam.material, posts };
+  return { model, beam: beam.material, posts, plate };
 }
 
 function buildBox(size, width, look) {

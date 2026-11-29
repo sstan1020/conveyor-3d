@@ -2,7 +2,8 @@
 // keeps its old files, so it asks for the newest version number itself:
 // every minute, when it comes back to the front, and when the connection returns.
 // A newer version: the page opens itself again and then says so. With your own SCL program loaded,
-// or changes to a shared line not yet saved, it does not: the menu and refresh buttons turn orange.
+// or changes to a shared line not yet saved, it does not: an orange 更新 button appears in the menu,
+// and the menu button turns orange. Else there is no such button.
 const running = Number(new URL(import.meta.url).searchParams.get('v'));
 const ASK_EVERY = 60 * 1000;
 const TRY_AGAIN_AFTER = 2 * 60 * 1000;    // if opening again still gave the old version
@@ -27,7 +28,7 @@ function openNewest(version) {
 
 const refresh = document.getElementById('refresh');
 let newestSeen = running;
-refresh.addEventListener('click', () => openNewest(newestSeen));    // by hand, any time
+refresh.addEventListener('click', () => openNewest(newestSeen));
 
 // share.js shows the short messages
 const say = (text, seconds) => dispatchEvent(new CustomEvent('sim3d-say', { detail: { text, seconds } }));
@@ -36,11 +37,11 @@ const say = (text, seconds) => dispatchEvent(new CustomEvent('sim3d-say', { deta
 const wouldBeLost = () => (document.body.dataset.ownProgram ? 'SCL 要重选'
   : document.body.dataset.unsaved ? '没存的改动会丢' : '');
 
-// a newer version, but the page does not open again by itself: the button changes colour and stays so
+// a newer version, but the page does not open again by itself: the 更新 button appears and stays
 function offer() {
   if (refresh.classList.contains('newer')) return;
   refresh.classList.add('newer');
-  refresh.textContent = '更新';
+  refresh.hidden = false;
   document.getElementById('menuButton').classList.add('newer');    // seen while the menu is closed
   say(`有新版本：打开菜单点“更新”${wouldBeLost() ? `（${wouldBeLost()}）` : ''}`, 8);
 }

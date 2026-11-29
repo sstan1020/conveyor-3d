@@ -8,6 +8,10 @@ let hideAfter = 0;
 function say(text, seconds = 3) {
   toast.textContent = text;
   toast.hidden = false;
+  // the install reminder lies at the same place: the message goes above it
+  const reminder = document.getElementById('install').getBoundingClientRect();
+  const low = reminder.height > 0 && reminder.top > innerHeight / 2;
+  toast.style.bottom = low ? `${Math.round(innerHeight - reminder.top + 8)}px` : '';
   clearTimeout(hideAfter);
   hideAfter = setTimeout(() => { toast.hidden = true; }, seconds * 1000);
 }
@@ -24,7 +28,7 @@ async function address() {
   }
   const query = new URLSearchParams(location.search);
   const sample = query.get('layout') ?? query.get('sample');    // ?layout=sort is the sample sort
-  return sample === 'sort' || sample === 'accumulate' ? `${base}?sample=${sample}` : base;
+  return sample === 'sort' ? `${base}?sample=${sample}` : base;
 }
 
 button.addEventListener('click', async () => {
@@ -40,8 +44,7 @@ button.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(url);
     const onlyThisPc = ['localhost', '127.0.0.1'].includes(location.hostname);
-    const without = window.simFileProgram ? '。链接不带程序，要带程序请发布局文件' : '';
-    say(onlyThisPc ? `已复制${without}。注意：本机地址，别人打不开` : `链接已复制${without}`, without ? 7 : 3);
+    say(onlyThisPc ? '已复制。注意：本机地址，别人打不开' : '链接已复制');
   } catch {
     say(`复制不了，请长按选中：${url}`, 20);
   }

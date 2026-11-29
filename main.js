@@ -7,7 +7,7 @@ import { createView } from 'app/view';
 import { stoppedScan, blockPlaces, autoWiring, createSclScan } from 'app/wiring';
 import { FbProgram } from 'app/scl';
 import { createSclPanel } from 'app/panel';
-import { createBuilder, tidy } from 'app/builder';
+import { tidy } from 'app/builder';
 import { createBuildLogic } from 'app/build-logic';
 import { SAMPLE_FILES } from 'app/samples';
 import { makeFile, fileText, readLineFile } from 'app/line-file';
@@ -17,27 +17,19 @@ import { unpackLine } from 'app/link';
 
 // The pages. Each has its own machine, its own demo logic and its own variable names.
 // Visitors get the samples in the menu (the merge sample first). A line from outside comes as a
-// link, ...#json={...} or ...?sample=build#line=... (compressed), or as a layout file opened on the
-// device (?layout=file), and is only run. ...?layout=sort is the same as ...?sample=sort.
-// ...?sample=build alone is the line editor: inside use only, no button or menu leads to it.
+// link, ...#json={...} or ...?sample=build#line=... (compressed), and is only run.
+// ...?layout=sort is the same as ...?sample=sort.
 const SAMPLES = {
-  // made from line files (samples.js): the line as JSON and its program in SCL, which runs here
+  // made from a line file (samples.js): the line as JSON and its program in SCL, which runs here
   sort: {
-    makeWorld: () => builtWorld(tidy(sampleLine('sort').layout)),
+    makeWorld: () => runWorld(tidy(sampleLine('sort').layout)),
     makeLogic: () => programScanFor(compile(sampleLine('sort').program)),
     programName: '分拣演示：读目的地，红左蓝右黄直走',
     scl: false,
     counts: (w) => `线上 ${w.boxes.length} · 分好 ${w.delivered}${w.collisions ? ` · 撞车 ${w.collisions} 次` : ''}`,
   },
-  accumulate: {
-    makeWorld: () => builtWorld(tidy(sampleLine('accumulate').layout)),
-    makeLogic: () => programScanFor(compile(sampleLine('accumulate').program)),
-    programName: '积累演示：下一段空了才放行',
-    scl: false,
-    counts: (w) => `线上 ${w.boxes.length} · 取走 ${w.picker.taken}`,
-  },
   merge: {
-    makeWorld: createMergeWorld,
+    makeWorld: () => Object.assign(createMergeWorld(), COMPUTER_VIEW),
     step: stepMergeWorld,
     makeLogic: () => createMergeLogic(DISTANCES),
     programName: '汇流演示：碰光电订位，到时间放行',
@@ -57,7 +49,7 @@ const SAMPLES = {
       M3_Speed: '合流段速度', Lamp_Run: '运行灯',
     },
   },
-  // a line made from a list of parts (builder.js): a test line from a link, or one being edited
+  // a line from outside: a link with a list of parts
   build: {
     step: stepWorld,
     programName: '演示：电机全开，分流轮流分',
@@ -97,18 +89,8 @@ function programScanFor(program) {
   return createSclScan(program, autoWiring(blockPlaces(program), world.io), () => {});
 }
 
-const OPENED_KEY = 'sim3d-opened';    // a layout file opened on this device, kept for this tab
-function openedFile() {
-  try {
-    const text = sessionStorage.getItem(OPENED_KEY);
-    return text ? readLineFile(text) : null;
-  } catch {
-    return null;
-  }
-}
-
 const query = new URLSearchParams(location.search);
-const layoutAsked = query.get('layout');    // a sample by its name, or "file"
+const layoutAsked = query.get('layout');    // a sample by its name
 // ...#json={...}: the JSON of a line written right behind the address, as in a layout file. What an
 // AI or a person can write by hand; a program in it is not taken: a link carries no program
 const typed = layoutAsked === null && location.hash.startsWith('#json=') ? location.hash.slice(6) : null;
@@ -125,18 +107,16 @@ function typedLine(text) {
     return null;
   }
 }
-const asked = layoutAsked === 'file' || typed !== null ? 'build'
-  : Object.hasOwn(SAMPLE_FILES, layoutAsked ?? '') ? layoutAsked : query.get('sample');
-const linked = layoutAsked === null && asked === 'build' && location.hash.startsWith('#line=') ? location.hash.slice(6) : null;
-const opened = layoutAsked === 'file' ? openedFile() : null;
-const shared = opened ?? (typed !== null ? typedLine(typed) : linked === null ? null : await unpackLine(linked));
+const asked = layoutAsked ?? query.get('sample');
+const linked = layoutAsked === null && query.get('sample') === 'build' && location.hash.startsWith('#line=') ? location.hash.slice(6) : null;
+const shared = typed !== null ? typedLine(typed) : linked === null ? null : await unpackLine(linked);
 // a link or a layout name that cannot be read opens the start page
-const unknownLayout = layoutAsked !== null && !opened && !Object.hasOwn(SAMPLE_FILES, layoutAsked);
+const unknownLayout = layoutAsked !== null && !Object.hasOwn(SAMPLE_FILES, layoutAsked);
 const broken = ((linked !== null || typed !== null) && !shared) || unknownLayout;
 if (broken) history.replaceState(null, '', './');
-const sampleName = asked === 'build' && !broken ? 'build' : asked === 'sort' || asked === 'accumulate' ? asked : 'merge';
+const sampleName = shared ? 'build' : Object.hasOwn(SAMPLE_FILES, asked ?? '') ? asked : 'merge';
 const sample = SAMPLES[sampleName];
-for (const name of ['sort', 'accumulate']) Object.assign(SAMPLES[name], { step: stepWorld, nameOf: SAMPLES.build.nameOf });
+Object.assign(SAMPLES.sort, { step: stepWorld, nameOf: SAMPLES.build.nameOf });
 
 // share.js shows the messages; while the page is still starting it may not be listening yet
 const say = (text, seconds = 5) => {
@@ -147,37 +127,20 @@ const say = (text, seconds = 5) => {
 window.addEventListener('hashchange', () => location.reload());    // another link opened in this tab
 // the start view the user chose, the same on a phone and a computer (shown as X -46, Y 55, Z 0)
 const START_VIEW = { wideTurn: 55, wideLift: 46, tallTurn: 55, tallLift: 46 };
-const builtWorld = (layout) => Object.assign(createWorld(layout), START_VIEW);
+// on a computer (a mouse) the pages start closer, again the user's numbers: -54 / 32 at 173 %
+const COMPUTER_VIEW = matchMedia('(pointer: fine)').matches ? { wideTurn: 32, wideLift: 54, wideZoom: 1.73 } : {};
+const runWorld = (layout) => Object.assign(createWorld(layout), START_VIEW, COMPUTER_VIEW);
 
-const builderPanel = document.getElementById('builder');
-let editing = sampleName === 'build';    // building: the picture stands still
-let afterEdit = () => {};                // set below, once there is a picture
-const builder = sampleName === 'build'
-  ? createBuilder({
-    panel: builderPanel,
-    onChange: (layout, selected) => afterEdit(layout, selected),
-    shared: shared?.layout,
-  })
-  : null;
-let world = builder ? builtWorld(builder.layout()) : sample.makeWorld();
-// the program that runs without an SCL block; the one for a built line goes with its list of parts
+// a line from outside, its values checked and put in order (builder.js)
+const outside = sampleName === 'build' ? tidy(shared.layout) : null;
+let world = outside ? runWorld(outside) : sample.makeWorld();
+// the program that runs without an SCL block; the one for a line from outside goes with its parts
 function makeDemo() {
-  if (!builder) return sample.makeLogic();
-  const layout = builder.layout();
+  if (!outside) return sample.makeLogic();
   // one speed per motor: the parts of the line first, then the branches, then the diverts
-  return createBuildLogic([...layout.parts, ...layout.branches, ...layout.diverts].map((item) => item.speed),
+  return createBuildLogic([...outside.parts, ...outside.branches, ...outside.diverts].map((item) => item.speed),
     world.picker.sensorId, world.diverts.map((divert) => divert.name));
 }
-// the program inside an opened layout file, if it has one
-let fileProgram = null;
-let fileProblem = null;
-if (opened?.program) {
-  try { fileProgram = compile(opened.program); } catch (error) { fileProblem = error.message; }
-}
-window.simFileProgram = Boolean(fileProgram);    // share.js: a link does not carry it
-// what runs when no SCL block is loaded with the SCL button: the file's program, or the demo logic
-const baseScan = () => (fileProgram ? programScanFor(fileProgram) : makeDemo());
-const baseName = () => (fileProgram ? `布局文件里的程序：${fileProgram.name}` : sample.programName);
 // how long each push button input stays on
 const buttonTime = Object.fromEntries(['Start', 'Stop', ...(sample.buttons ?? [])].map((name) => [name, 0]));
 let due = 0;    // time that has passed but is not yet scanned
@@ -220,11 +183,13 @@ const operator = createOperator({
   changed: () => onVariables(),
   resized: () => onOperatorSize(),
   close: () => document.getElementById('openOperator').click(),
-  shared: shared?.panel,
+  // the samples have no operator panel: nothing on it, and nothing kept from before
+  shared: outside ? shared.panel : [],
 });
 operator.attach(world);
 // for the share button: the line and the panel on the screen
-if (builder) window.simLine = () => ({ layout: builder.layout(), panel: operator.devices() });
+if (outside) window.simLine = () => ({ layout: outside, panel: operator.devices() });
+document.getElementById('openOperator').hidden = !outside;
 
 // ----- which sample -----
 // set up before the 3D picture, which needs the final height of the card
@@ -270,8 +235,8 @@ function showCalibration() {
   }
 }
 
-// run the first 45 s before showing anything, so a visitor does not meet an empty line
-if (!builder) for (let i = 0; i < 45 / SCAN; i++) plcScan();
+// run the first 45 s of a sample before showing anything, so a visitor does not meet an empty line
+if (!outside) for (let i = 0; i < 45 / SCAN; i++) plcScan();
 showCalibration();    // its line is part of the card, whose height the picture needs
 
 const cardHead = document.querySelector('.cardHead');    // the part of the card that is always there
@@ -330,12 +295,7 @@ if (sample.scl) {
       return plan;
     },
     // data-own-program tells update.js not to reload by itself while a loaded block is running
-    useDemo: () => {
-      if (fileProgram) emptyLine();    // the file's program starts like a PLC after a download
-      programScan = baseScan();
-      programName = baseName();
-      delete document.body.dataset.ownProgram;
-    },
+    useDemo: () => { programScan = makeDemo(); programName = sample.programName; delete document.body.dataset.ownProgram; },
     useBlock: (scan, name) => { emptyLine(); programScan = scan; programName = name; document.body.dataset.ownProgram = 'yes'; },
   });
 }
@@ -343,8 +303,8 @@ if (sample.scl) {
 // A program loaded, or its wiring changed: the line starts again from empty, like a PLC after a
 // download. So a run is the same every time, and the same as the one the connector reports.
 function emptyLine() {
-  if (!builder || editing) return;
-  world = builtWorld(builder.layout());
+  if (!outside) return;
+  world = runWorld(outside);
   window.simWorld = world;
   due = 0;
   operator.attach(world);
@@ -392,11 +352,11 @@ function showMenu(open) {
   menuButton.classList.toggle('open', open);
 }
 menuButton.addEventListener('click', () => showMenu(menu.hidden));
-for (const id of ['openParts', 'openMusic', 'openOperator', 'share', 'exportLine', 'openLine']) {
+for (const id of ['openParts', 'openMusic', 'openOperator', 'share', 'exportLine']) {
   document.getElementById(id).addEventListener('click', () => showMenu(false));
 }
 // A click or touch anywhere else closes what is open; the right mouse button closes everything.
-// A drag that turns or moves the picture closes nothing. The block editor is not a pop-up and stays.
+// A drag that turns or moves the picture closes nothing.
 // keep: where a click does not close it (the pop-up itself, its button, the bottom buttons, and the
 // panels used together while testing: variable table, SCL and operator panel)
 const WORKING = '#table, #scl, #operator, .bar';
@@ -430,120 +390,42 @@ document.addEventListener('contextmenu', (event) => {
 
 const click = (id) => document.getElementById(id).click();
 
-// ----- building a line -----
-
-// the bar shows the building buttons or the running buttons
-function showBar() {
-  const only = (ids, shown) => { for (const id of ids) document.getElementById(id).hidden = !shown; };
-  if (!builder) return only(['addStraight', 'addCurve', 'addEye', 'undo', 'runBuild', 'editBuild'], false);
-  only(['addStraight', 'addCurve', 'addEye', 'undo', 'runBuild'], editing);
-  only(['start', 'stop', 'toggleTable'], !editing);
-  only(['editBuild'], !editing && !shared);    // a line from a link is only run
-  only(['toggleCells'], false);
-  only(['toggleScl', 'openOperator'], !editing);
-  builderPanel.hidden = !editing;
-  if (editing) {    // while building, the settings have the screen
-    for (const own of [table, scl, operatorPanel]) showPanel(own, false);
-  } else if (operatorWanted()) {
-    showPanel(operatorPanel, true);
-  }
-  return undefined;
-}
+// ----- the panels and the room around the picture -----
 
 // was the operator panel left open last time? (only if there is something on it)
 function operatorWanted() {
-  try { return localStorage.getItem(`sim3d-panel-open-${sampleName}`) === '1' && operator.devices().length > 0; } catch { return false; }
+  try { return localStorage.getItem(OPEN_KEY) === '1' && operator.devices().length > 0; } catch { return false; }
 }
 
-// keeps the line clear of the panels: below them on a phone, beside the settings on a wide screen
+// keeps the line clear of the buttons, and on a phone of the operator panel below it
 function makeRoom() {
-  const shown = !builderPanel.hidden;
-  const wide = window.innerWidth >= 700;
   const operatorBelow = !operatorPanel.hidden && !operatorBeside() ? operatorPanel.offsetHeight + 8 : 0;
-  world.bottomStrip = 80 + (shown && !wide ? builderPanel.offsetHeight + 8 : 0) + operatorBelow;
-  world.rightStrip = shown && wide && !builderPanel.classList.contains('folded') ? builderPanel.offsetWidth + 16 : 0;
-  world.topStrip = shown && !wide ? cardHead.getBoundingClientRect().bottom : undefined;    // below the card
+  world.bottomStrip = 80 + operatorBelow;
 }
 
-function use(next) {
-  world = next;
-  window.simWorld = world;
-  operator.attach(world);
-  operator.draw();
-  showBar();
-  makeRoom();
-  view.setWorld(world);
-  buildTable();
-}
-
-if (builder) {
-  // the list of parts changed (or editing starts again): show the new machine, standing still
-  afterEdit = (layout, selected) => {
-    editing = true;
-    const next = builtWorld(layout);
-    next.selected = `M${selected + 1}`;
-    use(next);
-    // the panel gets its new size after this returns
-    requestAnimationFrame(() => { makeRoom(); view.refit(); });
-    return next;
-  };
-  const refuse = (ok, why) => {
-    if (ok) return;
-    dispatchEvent(new CustomEvent('sim3d-say', { detail: { text: why, seconds: 3 } }));
-    dispatchEvent(new Event('sim3d-warn'));
-  };
-  document.getElementById('addStraight').addEventListener('click', () => refuse(builder.addStraight(), '最多 30 段'));
-  document.getElementById('addCurve').addEventListener('click', () => refuse(builder.addCurve(), '最多 30 段'));
-  document.getElementById('addEye').addEventListener('click', () => refuse(builder.addEye(), '最多 12 个光电'));
-  document.getElementById('undo').addEventListener('click', () => refuse(builder.undo(), '没有可以撤销的修改'));
-  document.getElementById('editBuild').addEventListener('click', () => builder.show());
-  document.getElementById('runBuild').addEventListener('click', () => {
-    editing = false;
-    const next = builtWorld(builder.layout());
-    due = 0;
-    use(next);
-    // a loaded SCL block starts again on the new line; without one the file's program or the demo
-    // logic runs it
-    if (!sclPanel.refresh(true)) {
-      programScan = baseScan();
-      programName = baseName();
-    }
-  });
-  builder.show();
-  if (shared) {    // someone opening a link or a file sees it run at once
-    document.getElementById('runBuild').click();
-    if (operator.devices().length) showPanel(operatorPanel, true);
-    say(!opened ? `测试线已打开${typedProgram ? '。链接里的程序不读（链接不带程序）' : ''}`
-      : fileProblem ? `布局已打开，但里面的程序读不了：${fileProblem}`
-        : `布局文件已打开${fileProgram ? '，用文件里的程序运行' : ''}`, fileProblem ? 12 : typedProgram ? 8 : 4);
-  }
-} else {
-  showBar();
-  if (operatorWanted()) showPanel(operatorPanel, true);
-  if (broken) {
-    say(unknownLayout ? '没有找到这个布局，打开的是支线汇流'
-      : typedProblem ? `链接里的 JSON 读不了：${typedProblem}。打开的是支线汇流` : '这个链接读不了，打开的是支线汇流', typedProblem ? 12 : 7);
-  }
+if (outside) {    // someone opening a link sees it run at once
+  if (operator.devices().length || operatorWanted()) showPanel(operatorPanel, true);
+  say(`测试线已打开${typedProgram ? '。链接里的程序不读（链接不带程序）' : ''}`, typedProgram ? 8 : 4);
+} else if (broken) {
+  say(unknownLayout ? '没有找到这个布局，打开的是支线汇流'
+    : typedProblem ? `链接里的 JSON 读不了：${typedProblem}。打开的是支线汇流` : '这个链接读不了，打开的是支线汇流', typedProblem ? 12 : 7);
 }
 
 // ----- the line as a file -----
 
 const exportButton = document.getElementById('exportLine');
-const layoutInput = document.getElementById('layoutFile');
-// only a line from outside (a link or a file) is exported; the samples stay in the page
-exportButton.hidden = !builder;
+// only a line from outside (a link) is exported; the samples stay in the page
+exportButton.hidden = !outside;
 
-// the line on the screen as a JSON file. A program goes into it only when it came with it in the
-// opened file: a block loaded with the SCL button never does
+// the line on the screen as a JSON file. It holds no program: a block loaded with the SCL button
+// stays out of it
 function lineFile() {
-  const own = Boolean(document.body.dataset.ownProgram);
-  const program = !own && fileProgram ? opened.program : null;
   const variables = {};
   for (const group of ['inputs', 'outputs']) for (const key of Object.keys(world.io[group])) variables[key] = nameOfSignal(key);
   const name = shared?.name || 'line';
-  return { name, own, program, text: fileText(makeFile({ name, layout: builder.layout(), panel: operator.devices(), program, variables })) };
+  return { name, text: fileText(makeFile({ name, layout: outside, panel: operator.devices(), variables })) };
 }
-window.simLineFile = () => (builder ? lineFile().text : null);    // lets a test look at it
+window.simLineFile = () => (outside ? lineFile().text : null);    // lets a test look at it
 
 exportButton.addEventListener('click', () => {
   const file = lineFile();
@@ -554,34 +436,18 @@ exportButton.addEventListener('click', () => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-  say(file.own ? `已导出 ${link.download}。你载入的 SCL 没有写进去`
-    : `已导出 ${link.download}${file.program ? '（带文件里的程序）' : ''}`, 6);
-});
-document.getElementById('openLine').addEventListener('click', () => layoutInput.click());
-layoutInput.addEventListener('change', async () => {
-  const [file] = layoutInput.files;
-  layoutInput.value = '';
-  if (!file) return;
-  try {
-    const text = await file.text();
-    const read = readLineFile(text);
-    if (read.program) compile(read.program);    // a program that cannot be read: say so now
-    sessionStorage.setItem(OPENED_KEY, text);
-    location.assign('./?layout=file');
-  } catch (error) {
-    say(`打不开：${error.message}`, 12);
-  }
+  say(`已导出 ${link.download}${document.body.dataset.ownProgram ? '。你载入的 SCL 没有写进去' : ''}`, 6);
 });
 onOperatorSize = () => { makeRoom(); view.refit(); };
 if (!operatorPanel.hidden) onOperatorSize();
 window.addEventListener('resize', () => { makeRoom(); view.refit(); });
 
 const keys = {
-  Space: () => { if (!editing) buttonTime[world.io.outputs.Lamp_Run ? 'Stop' : 'Start'] = 0.1; },
+  Space: () => { buttonTime[world.io.outputs.Lamp_Run ? 'Stop' : 'Start'] = 0.1; },
   KeyV: () => click('toggleTable'),
-  KeyS: () => { if (sclPanel && !editing) click('toggleScl'); },
-  KeyP: () => { if (!editing) click('openOperator'); },
-  KeyO: () => { if (!sclPanel || editing) return; if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
+  KeyS: () => { if (sclPanel) click('toggleScl'); },
+  KeyP: () => { if (outside) click('openOperator'); },
+  KeyO: () => { if (!sclPanel) return; if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
   KeyR: () => view.resetView(),
   Escape: () => { showMenu(false); for (const [id, own] of panels) if (!own.hidden) click(id); },
 };
@@ -613,11 +479,10 @@ function showNumbers() {
   setText(angleChip, `视角 ${angle.x}/${angle.y} · 缩放 ${view.zoom()}%`);
   // one line at the top left; a loaded SCL block is named under it
   const state = world.io.outputs.Lamp_Run ? '● 运行中' : '■ 已停止';
-  const own = document.body.dataset.ownProgram || fileProgram ? `\n${programName}` : '';
-  setText(readout, editing ? '✎ 编辑中'
-    : programScan === stoppedScan ? '■ 程序出错，线已停'
-      : calibState ? calibState : `${state} · ${sample.counts(world)}${own}`);
-  if (editing || table.hidden) return;
+  const own = document.body.dataset.ownProgram ? `\n${programName}` : '';
+  setText(readout, programScan === stoppedScan ? '■ 程序出错，线已停'
+    : calibState ? calibState : `${state} · ${sample.counts(world)}${own}`);
+  if (table.hidden) return;
   for (const { group, key, cell } of cells) {
     const value = world.io[group][key];
     const shown = typeof value === 'boolean' ? (value ? '开' : '关') : typeof value === 'string' ? value || '—'
@@ -633,14 +498,13 @@ function frame(now) {
   // at most 0.25 s at once, so a hidden tab causes no long catch-up
   due += lastTime === null ? 0 : Math.min((now - lastTime) / 1000, 0.25);
   lastTime = now;
-  if (editing) due = 0;    // while building nothing runs
 
   while (due >= SCAN) {
     plcScan();
     due -= SCAN;
   }
   world.marks = sample.frames && showFrames ? sample.frames(world, programScan, due / SCAN) : [];
-  view.draw(world, editing ? 1 : due / SCAN);
+  view.draw(world, due / SCAN);
   operator.show();
   showCalibration();
   showNumbers();
