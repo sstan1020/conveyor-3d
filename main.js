@@ -243,8 +243,21 @@ if (sample.scl) {
     },
     // data-own-program tells update.js not to reload by itself while a loaded block is running
     useDemo: () => { programScan = makeDemo(); programName = sample.programName; delete document.body.dataset.ownProgram; },
-    useBlock: (scan, name) => { programScan = scan; programName = name; document.body.dataset.ownProgram = 'yes'; },
+    useBlock: (scan, name) => { emptyLine(); programScan = scan; programName = name; document.body.dataset.ownProgram = 'yes'; },
   });
+}
+
+// A program loaded, or its wiring changed: the line starts again from empty, like a PLC after a
+// download. So a run is the same every time, and the same as the one the connector reports.
+function emptyLine() {
+  if (!builder || editing) return;
+  world = createWorld(builder.layout());
+  window.simWorld = world;
+  due = 0;
+  operator.attach(world);
+  makeRoom();
+  view.setWorld(world);
+  buildTable();
 }
 
 // one panel at a time; on a wide screen the operator panel has its own corner and stays

@@ -81,10 +81,12 @@ export function createMergeWorld(seed = 1) {
     sensors,
     routes,
     stopPlate: false,
-    // the start view looks from the side of the branches; a tall phone looks almost along this long
-    // line, so it appears larger
-    wideTurn: -160,
-    tallTurn: 100,
+    // the start view, chosen by the user from the angles shown on screen (X = -lift, Y = turn):
+    // wide screens -46 / 55 / 0, a phone held upright -63 / 52 / 0
+    wideTurn: 55,
+    wideLift: 46,
+    tallTurn: 52,
+    tallLift: 63,
     boxWidth: BOX_WIDTH,
     random,
     // supply of each route: seconds to the next box, then the shortest and the extra random pause.

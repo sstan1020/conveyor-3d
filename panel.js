@@ -1,7 +1,7 @@
 // The SCL panel on screen: load a file, join the block to the variable table, switch programs.
 // The file is read inside this browser only. Nothing is sent anywhere and the file text is not kept.
 import { FbProgram } from 'app/scl';
-import { blockPlaces, autoWiring, cleanWiring, createSclScan, fits, accepts } from 'app/wiring';
+import { blockPlaces, autoWiring, cleanWiring, createSclScan, fits, accepts, joinNew, signalNames } from 'app/wiring';
 
 function element(tag, text, className) {
   const out = document.createElement(tag);
@@ -29,6 +29,7 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock, 
   let program = null;
   let places = null;
   let wiring = null;
+  let seen = new Set();    // the signals the wiring has already been through
 
   const status = element('div', '运行中：演示逻辑', 'status');
   const actions = element('div', undefined, 'actions');
@@ -174,6 +175,7 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock, 
       Object.assign(wiring.outputs, panelWires.outputs);
       remember();
     }
+    seen = signalNames(table());
     start();
     draw();
   }
@@ -201,9 +203,8 @@ export function createSclPanel({ panel, table, makeDemoScan, useDemo, useBlock, 
       draw();
       return false;
     }
-    const kept = cleanWiring(wiring, places, table());
-    const fresh = autoWiring(places, table());
-    const next = { inputs: { ...fresh.inputs, ...kept.inputs }, outputs: { ...fresh.outputs, ...kept.outputs } };
+    const next = joinNew(cleanWiring(wiring, places, table()), places, table(), seen);
+    seen = signalNames(table());
     const changed = JSON.stringify(next) !== JSON.stringify(wiring);
     wiring = next;
     if (changed || restart) start();

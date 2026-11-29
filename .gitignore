@@ -2,3 +2,5 @@
 desktop/
 # local test scenes: they name variables of the user's own blocks, never publish them
 lab/
+# the connector runs on this PC only
+connector/

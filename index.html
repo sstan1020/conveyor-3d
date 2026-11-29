@@ -187,12 +187,12 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=25", "app/view": "./view.js?v=25",
-                   "app/scl": "./scl.js?v=25", "app/wiring": "./wiring.js?v=25", "app/panel": "./panel.js?v=25",
-                   "app/merge-sim": "./merge_sim.js?v=25", "app/merge-logic": "./merge_logic.js?v=25",
-                   "app/builder": "./builder.js?v=25", "app/build-logic": "./build_logic.js?v=25",
-                   "app/music": "./music.js?v=25", "app/operator": "./operator.js?v=25",
-                   "app/operator-core": "./operator_core.js?v=25", "app/link": "./link.js?v=25" } }
+    { "imports": { "app/sim": "./sim.js?v=26", "app/view": "./view.js?v=26",
+                   "app/scl": "./scl.js?v=26", "app/wiring": "./wiring.js?v=26", "app/panel": "./panel.js?v=26",
+                   "app/merge-sim": "./merge_sim.js?v=26", "app/merge-logic": "./merge_logic.js?v=26",
+                   "app/builder": "./builder.js?v=26", "app/build-logic": "./build_logic.js?v=26",
+                   "app/music": "./music.js?v=26", "app/operator": "./operator.js?v=26",
+                   "app/operator-core": "./operator_core.js?v=26", "app/link": "./link.js?v=26" } }
   </script>
 </head>
 <body>
@@ -200,7 +200,7 @@
   <div class="card">
     <div class="cardHead">
       <button id="menuButton" aria-expanded="false" aria-controls="menu">☰ 菜单</button>
-      <span class="headLines"><span id="readout">加载中…</span><span class="angle"><b>版本 25</b> · <span id="angle"></span></span></span>
+      <span class="headLines"><span id="readout">加载中…</span><span class="angle"><b>版本 26</b> · <span id="angle"></span></span></span>
     </div>
     <div id="menu" class="menu" hidden>
       <a id="home" class="home" href="./" hidden>← 回到支线汇流</a>    <!-- on a shared test line -->
@@ -253,14 +253,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请双击 start.cmd 打开';
   </script>
-  <script type="module" src="./main.js?v=25"></script>
+  <script type="module" src="./main.js?v=26"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=25"></script>
-  <script type="module" src="./update.js?v=25"></script>
-  <script type="module" src="./parts.js?v=25"></script>
-  <script type="module" src="./sound.js?v=25"></script>
-  <script type="module" src="./awake.js?v=25"></script>
-  <script type="module" src="./install.js?v=25"></script>
+  <script type="module" src="./share.js?v=26"></script>
+  <script type="module" src="./update.js?v=26"></script>
+  <script type="module" src="./parts.js?v=26"></script>
+  <script type="module" src="./sound.js?v=26"></script>
+  <script type="module" src="./awake.js?v=26"></script>
+  <script type="module" src="./install.js?v=26"></script>
 </body>
 </html>

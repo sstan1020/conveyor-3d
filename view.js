@@ -251,7 +251,7 @@ export function createView(container, world, coveredTop = () => 0) {
     const cut = world.topStrip ?? (crowded(height) ? coveredTop() / 2 : 0);
     const free = Math.max(0.2, (height - strip() - cut) / height);
     const distance = fitCamera(camera, important, controls.target, free, world.tallTurn,
-      world.wideTurn, direction, (width - side()) / width);
+      world.wideTurn, direction, (width - side()) / width, world.tallLift, world.wideLift);
     controls.maxDistance = distance * 2.5;
     // the point looked at stays within half the size of the line, so the line cannot be moved out of reach
     controls.cursor.copy(controls.target);
@@ -355,10 +355,12 @@ export function createView(container, world, coveredTop = () => 0) {
 }
 
 // Stand just far enough back that the whole line fits, on a wide PC screen and on a tall phone.
-function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = -25, direction = null, freeWidth = 1) {
+// the start view: turn = round the line, lift = how steeply from above (the shown angle X is -lift,
+// Y is turn); each for a tall and for a wide screen
+function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = -25, direction = null, freeWidth = 1, tallLift = 44, wideLift = 36) {
   const tall = camera.aspect < 1;
   const turn = THREE.MathUtils.degToRad(tall ? tallTurn : wideTurn);    // tall screen: look more along the line
-  const lift = THREE.MathUtils.degToRad(tall ? 44 : 36);
+  const lift = THREE.MathUtils.degToRad(tall ? tallLift : wideLift);
   const toCamera = direction ?? new THREE.Vector3(
     Math.sin(turn) * Math.cos(lift),
     Math.sin(lift),

@@ -57,6 +57,17 @@ export function autoWiring(places, table) {
   return wiring;
 }
 
+// The table changed: the wiring as it is, plus same-name joins for signals that are NEW (not in
+// `before`). A join the user took away stays away.
+export function joinNew(wiring, places, table, before) {
+  const fresh = autoWiring(places, table);
+  const out = { inputs: { ...wiring.inputs }, outputs: { ...wiring.outputs } };
+  for (const [path, source] of Object.entries(fresh.inputs)) if (!(path in out.inputs) && !before.has(source.from)) out.inputs[path] = source;
+  for (const [machineName, path] of Object.entries(fresh.outputs)) if (!(machineName in out.outputs) && !before.has(machineName)) out.outputs[machineName] = path;
+  return out;
+}
+export const signalNames = (table) => new Set([...Object.keys(table.inputs), ...Object.keys(table.outputs)]);
+
 // drops entries that no longer fit the block (a saved wiring of an older version of the file)
 export function cleanWiring(wiring, places, table) {
   const known = new Set([...Object.keys(table.inputs), ...Object.keys(table.outputs)]);
