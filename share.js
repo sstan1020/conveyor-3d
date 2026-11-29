@@ -17,13 +17,14 @@ addEventListener('sim3d-say', (event) => say(event.detail.text, event.detail.sec
 // only the page, the chosen sample and the built line: nothing else from the address is passed on
 async function address() {
   const base = location.origin + location.pathname;
-  const sample = new URLSearchParams(location.search).get('sample');
-  if (sample === 'sort' || sample === 'accumulate') return `${base}?sample=${sample}`;
-  if (sample !== 'build') return base;
-  const line = window.simLine?.();    // main.js: the line that is on the screen
-  if (!line) return base;
-  const { packLine } = await import('app/link');
-  return `${base}?sample=build#line=${await packLine(line)}`;
+  const line = window.simLine?.();    // main.js: a line from outside (or being built) is on the screen
+  if (line) {
+    const { packLine } = await import('app/link');
+    return `${base}?sample=build#line=${await packLine(line)}`;
+  }
+  const query = new URLSearchParams(location.search);
+  const sample = query.get('layout') ?? query.get('sample');    // ?layout=sort is the sample sort
+  return sample === 'sort' || sample === 'accumulate' ? `${base}?sample=${sample}` : base;
 }
 
 button.addEventListener('click', async () => {
@@ -39,7 +40,8 @@ button.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(url);
     const onlyThisPc = ['localhost', '127.0.0.1'].includes(location.hostname);
-    say(onlyThisPc ? '已复制。注意：本机地址，别人打不开' : '链接已复制');
+    const without = window.simFileProgram ? '。链接不带程序，要带程序请发布局文件' : '';
+    say(onlyThisPc ? `已复制${without}。注意：本机地址，别人打不开` : `链接已复制${without}`, without ? 7 : 3);
   } catch {
     say(`复制不了，请长按选中：${url}`, 20);
   }

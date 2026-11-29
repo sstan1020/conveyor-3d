@@ -38,13 +38,17 @@ const gapOf = (raw) => {
   const gap = number(raw?.gap, 0, 0, 1);
   return gap > 0 ? { gap } : {};
 };
-// what a supply puts on its boxes: a colour, and lists of destinations and texts used in turn
+// what a supply puts on its boxes: a colour, or a list of colours, and lists of destinations and
+// texts, the lists used in turn
+const MOST_IN_TURN = 16;
 export function markingOf(raw) {
   const split = (value, between) => (Array.isArray(value) ? value : String(value ?? '').split(between));
+  const known = (colour) => COLOUR_CHOICES.some(([key]) => key === colour);
+  const list = Array.isArray(raw?.colour) ? raw.colour.filter(known).slice(0, MOST_IN_TURN) : [];
   return {
-    colour: COLOUR_CHOICES.some(([key]) => key === raw?.colour) ? raw.colour : 'plain',
-    dest: split(raw?.dest, /[^0-9]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 999).slice(0, 8),
-    text: split(raw?.text, /[,，、;；]/).map((one) => String(one).trim().slice(0, 8)).filter(Boolean).slice(0, 8),
+    colour: list.length ? list : known(raw?.colour) ? raw.colour : 'plain',
+    dest: split(raw?.dest, /[^0-9]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= 999).slice(0, MOST_IN_TURN),
+    text: split(raw?.text, /[,，、;；]/).map((one) => String(one).trim().slice(0, 8)).filter(Boolean).slice(0, MOST_IN_TURN),
   };
 }
 export const readerCount = (layout) => layout.readers.length + bothSides(layout).reduce((sum, b) => sum + b.readers.length, 0);

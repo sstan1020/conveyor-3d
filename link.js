@@ -1,5 +1,6 @@
 // A built line as text for a link: the list of parts and the operator panel, never any program.
-// It travels behind "#", which a browser does not send to the server.
+// It is the JSON of a layout file (line_file.js), compressed. A link can also carry that JSON as it
+// is, behind #json= (main.js). It travels behind "#", which a browser does not send to the server.
 // What comes out of a link is only data; the builder and the panel check every value.
 const LONGEST = 100000;    // characters of the opened text
 
@@ -22,7 +23,8 @@ async function through(bytes, stream, most) {
 
 // data: { layout, panel }
 export async function packLine(data) {
-  const plain = new TextEncoder().encode(JSON.stringify({ v: 1, layout: data.layout, panel: data.panel ?? [] }));
+  // "v" keeps a new link readable for an older copy of the page
+  const plain = new TextEncoder().encode(JSON.stringify({ v: 1, version: 1, layout: data.layout, panel: data.panel ?? [] }));
   if (typeof CompressionStream === 'function') return `z${toText(await through(plain, new CompressionStream('deflate-raw'), LONGEST))}`;
   return `j${toText(plain)}`;
 }
@@ -35,7 +37,8 @@ export async function unpackLine(text) {
     if (text[0] === 'z') bytes = await through(bytes, new DecompressionStream('deflate-raw'), LONGEST);
     else if (text[0] !== 'j') return null;
     const data = JSON.parse(new TextDecoder().decode(bytes));
-    if (data?.v !== 1 || !Array.isArray(data.layout?.parts)) return null;
+    // "version" as in a layout file; links made before it have "v" only
+    if ((data?.version ?? data?.v) !== 1 || !Array.isArray(data.layout?.parts)) return null;
     return { layout: data.layout, panel: Array.isArray(data.panel) ? data.panel : [] };
   } catch {
     return null;
