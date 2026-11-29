@@ -1,28 +1,51 @@
 // Automatic update. A page that stays open (a phone app brought back, a window left open on a PC)
 // keeps its old files, so it asks for the newest version number itself:
 // every minute, when it comes back to the front, and when the connection returns.
-// A newer version: the page reloads by itself and then says so. With your own SCL program loaded
-// it does not (a reload would throw the program away): the refresh button turns orange instead.
+// A newer version: the page opens itself again and then says so. With your own SCL program loaded,
+// or changes to a shared line not yet saved, it does not: the menu and refresh buttons turn orange.
 const running = Number(new URL(import.meta.url).searchParams.get('v'));
 const ASK_EVERY = 60 * 1000;
-const TRY_AGAIN_AFTER = 10 * 60 * 1000;    // if a reload still gave the old version
+const TRY_AGAIN_AFTER = 2 * 60 * 1000;    // if opening again still gave the old version
 const NOTE_KEY = 'sim3d-reloaded-for';
+const FRESH = 'u';    // the extra word in the address that no stored copy has seen
+
+// The newest page is asked for under a new address: a plain reload can get the old start page for
+// minutes (the copies the public server keeps live ten minutes)
+function openNewest(version) {
+  const address = new URL(location.href);
+  address.searchParams.set(FRESH, `${version}.${Date.now().toString(36)}`);
+  location.replace(address);
+}
+// the extra word has done its work: the address in the bar is the plain one again
+{
+  const address = new URL(location.href);
+  if (address.searchParams.has(FRESH)) {
+    address.searchParams.delete(FRESH);
+    history.replaceState(history.state, '', address);
+  }
+}
 
 const refresh = document.getElementById('refresh');
-refresh.addEventListener('click', () => location.reload());    // by hand, any time
+let newestSeen = running;
+refresh.addEventListener('click', () => openNewest(newestSeen));    // by hand, any time
 
 // share.js shows the short messages
 const say = (text, seconds) => dispatchEvent(new CustomEvent('sim3d-say', { detail: { text, seconds } }));
 
-// a newer version, but the page does not reload by itself: the button changes colour and stays so
+// what opening again would throw away, in words
+const wouldBeLost = () => (document.body.dataset.ownProgram ? 'SCL 要重选'
+  : document.body.dataset.unsaved ? '没存的改动会丢' : '');
+
+// a newer version, but the page does not open again by itself: the button changes colour and stays so
 function offer() {
   if (refresh.classList.contains('newer')) return;
   refresh.classList.add('newer');
   refresh.textContent = '更新';
-  say('有新版本：点右上角橙色的“更新”。载入的 SCL 要重新选。', 8);
+  document.getElementById('menuButton').classList.add('newer');    // seen while the menu is closed
+  say(`有新版本：打开菜单点“更新”${wouldBeLost() ? `（${wouldBeLost()}）` : ''}`, 8);
 }
 
-// after a reload this page did by itself, say so once
+// after this page opened itself again, say so once
 try {
   const note = JSON.parse(sessionStorage.getItem(NOTE_KEY));
   if (note !== null && note.version === running && !note.said) {
@@ -38,8 +61,8 @@ async function newestVersion() {
   return found ? Number(found[1]) : null;
 }
 
-// never reload again and again if the new files have not arrived everywhere yet
-function reloadedJustNow(version) {
+// never again and again if the new files still do not arrive
+function triedJustNow(version) {
   try {
     const note = JSON.parse(sessionStorage.getItem(NOTE_KEY));
     return note !== null && note.version === version && Date.now() - note.at < TRY_AGAIN_AFTER;
@@ -53,7 +76,8 @@ async function check() {
   try {
     const newest = await newestVersion();
     if (!(newest > running)) return;
-    if (document.body.dataset.ownProgram || reloadedJustNow(newest)) {
+    newestSeen = newest;
+    if (wouldBeLost() || triedJustNow(newest)) {
       offer();
       return;
     }
@@ -63,7 +87,7 @@ async function check() {
       offer();
       return;
     }
-    location.reload();
+    openNewest(newest);
   } catch {
     // no connection: ask again later
   } finally {

@@ -20,32 +20,25 @@
     #scene canvas { display: block; }
     .card, .bar, .table { position: fixed; border-radius: 12px; background: rgba(255, 255, 255, .94);
                           box-shadow: 0 2px 12px rgba(20, 35, 55, .16); }
+    /* top left: the menu button and one line of what happens; the rest is in the menu */
     .card { left: calc(12px + env(safe-area-inset-left, 0px)); top: calc(12px + env(safe-area-inset-top, 0px));
-            max-width: calc(100vw - 80px); box-sizing: border-box; padding: 10px 14px; }    /* clear of the buttons */
-    /* top right: an installed app has no reload button of the browser */
-    .refresh { position: fixed; z-index: 2; right: calc(12px + env(safe-area-inset-right, 0px));
-               top: calc(12px + env(safe-area-inset-top, 0px)); min-width: 48px; min-height: 44px; padding: 0 10px;
-               font-size: 14px; background: rgba(255, 255, 255, .94); box-shadow: 0 2px 12px rgba(20, 35, 55, .16); }
-    .card h1 { margin: 0 0 4px; font-size: 17px; }
-    .samples { display: flex; gap: 6px; margin: 4px 0 6px; }    /* the two samples */
-    .samples a { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 8px;
-                 border-radius: 9px; background: #e5eaf1; color: #1d2733; font-size: 14px; font-weight: 600;
-                 text-decoration: none; white-space: nowrap; touch-action: manipulation; }
-    .samples a[aria-current] { background: #1d2733; color: #fff; }
-    #readout { font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+            z-index: 3; max-width: min(330px, calc(100vw - 24px)); max-height: calc(100vh - 110px); overflow-y: auto;
+            box-sizing: border-box; padding: 6px; }
+    .cardHead { display: flex; align-items: center; gap: 8px; padding-right: 6px; }
+    .cardHead #menuButton { flex: none; min-width: 0; min-height: 40px; padding: 0 12px; font-size: 15px; }
+    #readout { font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums; white-space: pre-line; }
+    .menu { padding: 6px 4px 2px; }
+    .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
+    .tools button { min-width: 0; min-height: 42px; padding: 0 4px; font-size: 14px; }
+    .tools button.playing, .tools button.open { background: #1d2733; color: #fff; }
+    button.newer { background: #e8710a !important; color: #fff !important; }    /* a newer version is waiting (steady) */
+    .headLines { display: flex; flex-direction: column; min-width: 0; }
+    .angle { font-size: 11px; line-height: 1.4; color: #5d6b7d; font-variant-numeric: tabular-nums; }    /* version and view */
+    .angle b { color: #1d2733; }
+    .home { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 8px;
+            border-radius: 9px; background: #e5eaf1; color: #1d2733; font-size: 14px; font-weight: 600;
+            text-decoration: none; white-space: nowrap; touch-action: manipulation; }
     .hint { font-size: 12px; line-height: 1.5; color: #5d6b7d; }
-    .calib { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; line-height: 1.4;
-             font-variant-numeric: tabular-nums; }    /* the distances and the calibration button */
-    .calib span { flex: 1; min-width: 0; white-space: pre-line; }
-    .card .calib button { flex: none; min-width: 56px; min-height: 40px; padding: 0 10px; font-size: 14px; }
-    .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; }    /* the frame colours, on a dark ground like the belt */
-    .legend span { display: inline-flex; align-items: center; gap: 4px; }
-    .legend i { width: 12px; height: 5px; margin: 0 2px; border: 2px solid; background: #1f242d;
-                outline: 2px solid #1f242d; }    /* dark around it too, so a white frame shows on the white card */
-    .touch { display: none; }
-    @media (pointer: coarse), (max-width: 600px) { .keys { display: none; } .touch { display: inline; } }    /* no keyboard, or too narrow */
-    /* a small phone: the card leaves out the explanation, so the line is not hidden behind it */
-    @media (max-width: 359px), (max-width: 600px) and (max-height: 640px) { #about { display: none !important; } }
     .bar { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
            display: flex; gap: 8px; padding: 8px; white-space: nowrap; width: max-content;
            max-width: calc(100vw - 8px); box-sizing: border-box; }
@@ -98,17 +91,6 @@
     .install button { flex: none; min-width: 0; min-height: 40px; font-size: 14px; }
     #installClose { min-width: 44px; min-height: 44px; padding: 0; background: transparent; color: #c3cdd9; }
     .table:not([hidden]) ~ .install { display: none; }    /* an open list covers the same place */
-    .refresh.newer { background: #e8710a; color: #fff; }    /* a newer version is waiting (steady, no blinking) */
-    .refresh.second { top: calc(64px + env(safe-area-inset-top, 0px)); padding: 0 3px; font-size: 13px; }
-    .refresh.third { top: calc(116px + env(safe-area-inset-top, 0px)); padding: 0 3px; font-size: 13px; }
-    @media (min-width: 700px) {    /* a wide screen has room beside the refresh button */
-      .refresh.third { top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(68px + env(safe-area-inset-right, 0px)); }
-    }
-    .refresh.fourth { top: calc(168px + env(safe-area-inset-top, 0px)); padding: 0 3px; font-size: 13px; }
-    @media (min-width: 700px) {    /* beside the parts catalogue button */
-      .refresh.fourth { top: calc(64px + env(safe-area-inset-top, 0px)); right: calc(80px + env(safe-area-inset-right, 0px)); }
-    }
-    .refresh.playing, .refresh.open { background: #1d2733; color: #fff; }
     /* the operator panel: round buttons, switches, emergency stops and lamps */
     .operator.table { max-height: 46vh; padding: 8px 10px 10px; }
     @media (min-width: 900px) {    /* its own corner, so the variable table can stay open beside it */
@@ -118,7 +100,7 @@
     /* a phone held sideways: down the right side, under the top buttons, so the picture stays large */
     @media (min-width: 700px) and (max-height: 499px) {
       .operator.table { left: auto; right: calc(8px + env(safe-area-inset-right, 0px)); transform: none; width: 190px;
-                        top: calc(116px + env(safe-area-inset-top, 0px)); bottom: auto; max-height: calc(100vh - 124px); }
+                        top: calc(56px + env(safe-area-inset-top, 0px)); bottom: auto; max-height: calc(100vh - 64px); }
     }
     .operatorHead { display: flex; align-items: center; gap: 6px; }
     .operatorHead b { flex: 1; font-size: 15px; }
@@ -159,6 +141,7 @@
     .volume { display: flex; align-items: center; gap: 10px; font-size: 13px; }
     .volume input { flex: 1; min-height: 34px; }
     .songs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .songs small { display: block; font-size: 11px; font-weight: 400; line-height: 1.3; }    /* the style of the piece */
     #musicPanel .note { margin-top: 8px; font-size: 12px; line-height: 1.5; color: #5d6b7d; }
     /* the parts catalogue covers the whole screen */
     .parts { position: fixed; z-index: 10; inset: 0; overflow-y: auto; background: #eef2f7; box-sizing: border-box;
@@ -180,7 +163,7 @@
     .partsStage { position: fixed; left: -2000px; top: 0; width: 360px; height: 220px; }    /* off screen, for the photos */
     /* the settings while building a line: beside the picture on a wide screen, below it on a phone */
     .builder { position: fixed; z-index: 1; right: calc(12px + env(safe-area-inset-right, 0px));
-               top: calc(120px + env(safe-area-inset-top, 0px)); width: 300px; max-height: calc(100vh - 220px);
+               top: calc(56px + env(safe-area-inset-top, 0px)); width: 300px; max-height: calc(100vh - 156px);
                overflow-y: auto; box-sizing: border-box; padding: 10px 14px; border-radius: 12px; font-size: 14px;
                background: rgba(255, 255, 255, .96); box-shadow: 0 2px 12px rgba(20, 35, 55, .16); }
     @media (max-width: 699px) {
@@ -204,35 +187,34 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=23", "app/logic": "./logic.js?v=23", "app/view": "./view.js?v=23",
-                   "app/scl": "./scl.js?v=23", "app/wiring": "./wiring.js?v=23", "app/panel": "./panel.js?v=23",
-                   "app/merge-sim": "./merge_sim.js?v=23", "app/merge-logic": "./merge_logic.js?v=23",
-                   "app/builder": "./builder.js?v=23", "app/build-logic": "./build_logic.js?v=23",
-                   "app/music": "./music.js?v=23", "app/operator": "./operator.js?v=23",
-                   "app/operator-core": "./operator_core.js?v=23" } }
+    { "imports": { "app/sim": "./sim.js?v=24", "app/view": "./view.js?v=24",
+                   "app/scl": "./scl.js?v=24", "app/wiring": "./wiring.js?v=24", "app/panel": "./panel.js?v=24",
+                   "app/merge-sim": "./merge_sim.js?v=24", "app/merge-logic": "./merge_logic.js?v=24",
+                   "app/builder": "./builder.js?v=24", "app/build-logic": "./build_logic.js?v=24",
+                   "app/music": "./music.js?v=24", "app/operator": "./operator.js?v=24",
+                   "app/operator-core": "./operator_core.js?v=24", "app/link": "./link.js?v=24" } }
   </script>
 </head>
 <body>
   <div id="scene"></div>
   <div class="card">
-    <h1>3D 输送机仿真</h1>
-    <nav class="samples" aria-label="选择样品">
-      <a href="./" data-sample="line">U 形线</a>
-      <a href="./?sample=merge" data-sample="merge">支线汇流</a>
-      <a href="./?sample=build" data-sample="build">自己搭</a>
-    </nav>
-    <div id="readout">加载中…</div>
-    <div id="programName" class="hint">程序：演示逻辑</div>
-    <div id="about" class="hint" hidden></div>
-    <div id="calib" class="calib" hidden><span id="calibText"></span><button id="calibrate">校准</button></div>
-    <div id="legend" class="hint legend" hidden></div>
-    <div class="hint"><span class="touch">单指旋转 · 双指缩放和移动 · </span>版本 23</div>
-    <div class="hint keys">鼠标：左键旋转 · 右键拖动移动 · 滚轮缩放<br>键盘：空格 开始/停止<span class="sclKey"> · O 打开 SCL 文件</span><br>V 变量表 · P 操作台<span class="sclKey"> · S SCL</span> · R 复位视角 · Esc 关闭</div>
+    <div class="cardHead">
+      <button id="menuButton" aria-expanded="false" aria-controls="menu">☰ 菜单</button>
+      <span class="headLines"><span id="readout">加载中…</span><span class="angle"><b>版本 24</b> · <span id="angle"></span></span></span>
+    </div>
+    <div id="menu" class="menu" hidden>
+      <a id="home" class="home" href="./" hidden>← 回到支线汇流</a>    <!-- on a shared test line -->
+
+      <div class="tools">
+        <button id="openOperator">操作台</button>
+        <button id="openParts">组件库</button>
+        <button id="openMusic">音乐</button>
+        <button id="share">分享</button>
+        <button id="refresh">刷新</button>
+        <button id="calibrate" hidden>校准</button>
+      </div>
+    </div>
   </div>
-  <button id="refresh" class="refresh" title="重新载入网页">刷新</button>
-  <button id="openParts" class="refresh second" title="看看有哪些组件">组件库</button>
-  <button id="openMusic" class="refresh third" title="背景音乐和音效">音乐</button>
-  <button id="openOperator" class="refresh fourth" title="按钮、开关、急停和指示灯">操作台</button>
   <div id="table" class="table" hidden></div>
   <div id="scl" class="table" hidden></div>
   <div id="musicPanel" class="table" hidden></div>
@@ -255,7 +237,6 @@
     <button id="undo" hidden>撤销</button>
     <button id="runBuild" class="go" hidden>▶ 运行</button>
     <button id="editBuild" hidden>编辑</button>
-    <button id="share">分享</button>
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
 
@@ -264,22 +245,22 @@
       <h2>组件库</h2>
       <button id="partsClose">✕ 关闭</button>
     </div>
-    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。“自己搭”里能添加直线、弯道、光电、读箱器、挡板、取货位，以及任意角度的汇入支线和分流支线；按钮和灯在操作台里添加。</p>
+    <p class="partsNote">现在有 <b id="partsCount"></b> 个组件。</p>
     <div id="partsList"></div>
   </div>
 
   <script>
     // opened by double-clicking this file: the browser may not load the other files
-    if (location.protocol === 'file:') document.getElementById('readout').textContent = '请改为双击 start.cmd 打开。';
+    if (location.protocol === 'file:') document.getElementById('readout').textContent = '请双击 start.cmd 打开';
   </script>
-  <script type="module" src="./main.js?v=23"></script>
+  <script type="module" src="./main.js?v=24"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=23"></script>
-  <script type="module" src="./update.js?v=23"></script>
-  <script type="module" src="./parts.js?v=23"></script>
-  <script type="module" src="./sound.js?v=23"></script>
-  <script type="module" src="./awake.js?v=23"></script>
-  <script type="module" src="./install.js?v=23"></script>
+  <script type="module" src="./share.js?v=24"></script>
+  <script type="module" src="./update.js?v=24"></script>
+  <script type="module" src="./parts.js?v=24"></script>
+  <script type="module" src="./sound.js?v=24"></script>
+  <script type="module" src="./awake.js?v=24"></script>
+  <script type="module" src="./install.js?v=24"></script>
 </body>
 </html>

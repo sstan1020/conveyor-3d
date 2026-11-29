@@ -37,7 +37,11 @@ export function pieceOf(part) {
 }
 
 // the colours a box can have; the number is what a box reader tells (0 = plain cardboard)
-export const BOX_COLOURS = { plain: 0, red: 1, blue: 2, green: 3, yellow: 4 };
+export const BOX_COLOURS = { plain: 0, red: 1, blue: 2, green: 3, yellow: 4, purple: 5, cyan: 6 };
+// The side belts (branches, then diverts) get rails of these colour numbers in turn. A branch with
+// one fixed box colour has rails of that colour, so each box shows where it came from.
+const RAIL_TURN = [1, 2, 3, 4, 5, 6];
+const railOf = (spec, index) => BOX_COLOURS[spec.colour] || RAIL_TURN[index % RAIL_TURN.length];
 
 // What one supply puts on its boxes. colour: one of BOX_COLOURS, 'cycle' (red, blue, green,
 // yellow in turn) or 'random'. dest and text: lists used in turn.
@@ -153,7 +157,8 @@ export function createWorld(layout = U_LINE) {
   const conveyors = [...parts];
 
   // photo eyes on the line, numbered along it: B1, B2, ...
-  const sensors = layout.eyes.map((eye) => ({ at: parts[eye.part].from + eye.at }));
+  // nc: a photo eye wired "normally closed": its signal is TRUE while nothing is in the beam
+  const sensors = layout.eyes.map((eye) => ({ at: parts[eye.part].from + eye.at, nc: eye.nc === true }));
   const pickEye = layout.end === 'pick' ? { at: end - 0.05 } : null;
   if (pickEye) sensors.push(pickEye);
   sensors.sort((a, b) => a.at - b.at);
@@ -174,10 +179,10 @@ export function createWorld(layout = U_LINE) {
     openings.push({ side, from: joinS + Math.min(...edges) - 0.03, to: joinS + Math.max(...edges) + 0.03 });
     const drawTo = Math.max(...[-BELT_HALF, BELT_HALF].map((across) => reaches(route, join, spec.side, across, BELT_HALF).s));
     const railTo = Object.fromEntries([-1, 1].map((r) => [r, reaches(route, join, spec.side, r * (BELT_HALF + 0.03), BELT_HALF + 0.06).s]));
-    conveyors.push({ id, path: route.path, from: 0, to: drawTo, plateAtStart: true, lower: 0.002, railTo });
+    conveyors.push({ id, path: route.path, from: 0, to: drawTo, plateAtStart: true, lower: 0.002, railTo, rail: railOf(spec, k) });
     const under = parts.find((part) => joinS <= part.to) ?? parts.at(-1);
     conveyors.push({ id: `${id}-bend`, motor: under.id, path: route.path, from: drawTo, to: route.joinAt, lineOnly: true });
-    for (const eye of spec.eyes ?? []) sensors.push({ at: eye.at, path: route.path, branch: k });
+    for (const eye of spec.eyes ?? []) sensors.push({ at: eye.at, path: route.path, branch: k, nc: eye.nc === true });
     for (const reader of spec.readers ?? []) readers.push({ at: reader.at, path: route.path, branch: k });
     return {
       id, path: route.path, joinAt: route.joinAt, joinS,
@@ -198,11 +203,12 @@ export function createWorld(layout = U_LINE) {
     const drawFrom = Math.min(...[-BELT_HALF, BELT_HALF].map((across) => leaves(way, leaveS, parting, spec.side, across, BELT_HALF).s));
     const railFrom = Object.fromEntries([-1, 1].map((r) => [r, leaves(way, leaveS, parting, spec.side, r * (BELT_HALF + 0.03), BELT_HALF + 0.06).s]));
     const total = pathLength(way);
-    conveyors.push({ id, path: way, from: drawFrom, to: total, lower: 0.002, railFrom, plateAtEnd: true });
+    conveyors.push({ id, path: way, from: drawFrom, to: total, lower: 0.002, railFrom, plateAtEnd: true,
+      rail: railOf({}, (layout.branches?.length ?? 0) + k) });
     const under = parts.find((part) => leaveS <= part.to) ?? parts.at(-1);
     conveyors.push({ id: `${id}-bend`, motor: under.id, path: way, from: leaveS, to: drawFrom, lineOnly: true });
     // eyes and readers on a divert are placed by their distance from the parting place
-    for (const eye of spec.eyes ?? []) sensors.push({ at: leaveS + eye.at, path: way, divert: k });
+    for (const eye of spec.eyes ?? []) sensors.push({ at: leaveS + eye.at, path: way, divert: k, nc: eye.nc === true });
     for (const reader of spec.readers ?? []) readers.push({ at: leaveS + reader.at, path: way, divert: k });
     return {
       id, name: `D${k + 1}`, leaveS, spec, way, side: spec.side,
@@ -220,7 +226,7 @@ export function createWorld(layout = U_LINE) {
   const supply = layout.supply ?? { every: 3, perBatch: Infinity, pause: 0 };
   const motors = [...parts.map((part) => part.id), ...branches.map((branch) => branch.id), ...diverts.map((divert) => divert.id)];
   const inputs = { Start: false, Stop: false };
-  for (const sensor of sensors) inputs[sensor.id] = false;
+  for (const sensor of sensors) inputs[sensor.id] = sensor.nc === true;
   // each divert: a box at its switch, and how many boxes have passed the parting place
   for (const { name } of diverts) Object.assign(inputs, { [`${name}_At`]: false, [`${name}_Count`]: 0 });
   for (const { id } of readers) {
@@ -242,6 +248,7 @@ export function createWorld(layout = U_LINE) {
     diverts,
     conveyors,
     sensors,
+    blocked: {},    // sensor name -> something is in its beam (the signal itself depends on the wiring)
     readers,
     collisions: 0,    // boxes that came together from different belts and cut into each other
     hitPairs: new Set(),
@@ -658,6 +665,8 @@ function stepBranchFeeder(world, branch, dt) {
 function readSensors(world) {
   for (const sensor of world.sensors) {
     const eyeWay = sensor.path ?? world.path;
-    world.io.inputs[sensor.id] = world.boxes.some((box) => boxCutsBeam(eyeWay, box, sensor.at, wayOf(world, box)));
+    const blocked = world.boxes.some((box) => boxCutsBeam(eyeWay, box, sensor.at, wayOf(world, box)));
+    world.blocked[sensor.id] = blocked;
+    world.io.inputs[sensor.id] = sensor.nc ? !blocked : blocked;
   }
 }

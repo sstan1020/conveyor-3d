@@ -24,10 +24,12 @@ const FEED_CLEAR = 0.35;          // free space the supply leaves between two bo
 const GRAZE = 0.001;              // cutting in by less than 1 mm is not a hit
 // frames: the places booked by the main line, one colour for each branch (as many branches as
 // there are; the colours start again after the last one), and the filter. Blue is only the filter.
-export const MAIN_COLOUR = 0xffffff;
-export const BRANCH_COLOURS = [0xff3b30, 0xc060ff, 0x2ee6a8, 0xff77c8, 0xffa31a];
+// Each infeed has one colour: its rails, its boxes and the places they book.
+export const MAIN_COLOUR = 0xffa31a;    // cardboard orange
+export const BRANCH_COLOURS = [0xff3b30, 0xc060ff, 0x2ee6a8, 0xff77c8, 0xffd21f];
 export const FILTER_COLOUR = 0x1e9bff;
 export const branchColour = (index) => BRANCH_COLOURS[index % BRANCH_COLOURS.length];    // index 0 = first branch
+export const routeColour = (route) => (route === 0 ? MAIN_COLOUR : branchColour(route - 1));    // route 0 = main line
 
 const joinPlace = STRAIGHT + (BEND * Math.PI) / 2;    // metres along a branch to the middle of the main line
 const pulses = (metres) => Math.round(metres / PULSE_LENGTH);
@@ -47,14 +49,14 @@ export function createMergeWorld(seed = 1) {
   }));
   const infeedEnd = INFEED_END - MAIN.from;
   const conveyors = [
-    { id: 'M0', path: mainPath, from: 0, to: infeedEnd, plateSide: 1 },
-    { id: JOINED, path: mainPath, from: infeedEnd, to: MAIN.to - MAIN.from, plateSide: 1, openings },
+    { id: 'M0', path: mainPath, from: 0, to: infeedEnd, plateSide: -1, rail: routeColour(0) },
+    { id: JOINED, path: mainPath, from: infeedEnd, to: MAIN.to - MAIN.from, plateSide: -1, openings },
   ];
   const sensors = [{ id: 'B0', path: mainPath, at: MAIN_EYE_X - MAIN.from }];
 
   // a route is the way one kind of box goes: its infeed (main line or branch), then the joined line
   const routes = [{ motor: 'M0', path: mainPath, end: MAIN.to - MAIN.from, handOver: infeedEnd }];
-  JOINS.forEach((join) => {
+  JOINS.forEach((join, k) => {
     // down the branch, round the bend, then along the main line to its end
     const path = {
       start: { x: join.joinX - BEND, z: -BEND - STRAIGHT, angle: Math.PI / 2 },
@@ -62,7 +64,7 @@ export function createMergeWorld(seed = 1) {
     };
     const eyeAt = joinPlace - join.eyeToJoin;
     const beltEnd = STRAIGHT - (MAIN_HALF - BEND);    // where the branch belt meets the side of the main belt
-    conveyors.push({ id: join.id, path, from: 0, to: beltEnd, plateAtStart: true });
+    conveyors.push({ id: join.id, path, from: 0, to: beltEnd, plateAtStart: true, rail: routeColour(k + 1) });
     conveyors.push({ id: `${join.id}-bend`, motor: JOINED, path, from: beltEnd, to: joinPlace, lineOnly: true });
     sensors.push({ id: join.eye, path, at: eyeAt });
     routes.push({ motor: join.id, path, end: joinPlace + MAIN.to - join.joinX, handOver: beltEnd });
@@ -79,7 +81,10 @@ export function createMergeWorld(seed = 1) {
     sensors,
     routes,
     stopPlate: false,
-    tallTurn: -86,    // a tall phone looks almost straight along this long line, so it appears larger
+    // the start view looks from the side of the branches; a tall phone looks almost along this long
+    // line, so it appears larger
+    wideTurn: -160,
+    tallTurn: 100,
     boxWidth: BOX_WIDTH,
     random,
     // supply of each route: seconds to the next box, then the shortest and the extra random pause.
@@ -127,7 +132,7 @@ export function bookedFrames(world, booked, between = 1) {
       from: Math.max(0, front - booked.length * PULSE_LENGTH),
       to: Math.min(MAIN.to - MAIN.from, front),
       width: BOX_WIDTH + 0.18,
-      colour: place.belt === 0 ? MAIN_COLOUR : branchColour(place.belt - 1),
+      colour: routeColour(place.belt),
     };
   }).filter((frame) => frame.to > frame.from);
 }
@@ -214,7 +219,8 @@ function stepFeeders(world, dt) {
     if (feeder.timeLeft > 0 || world.supplyOff || !world.io.outputs[`${route.motor}_Run`]) return;
     const s = BOX / 2;
     if (world.boxes.some((box) => box.route === k && box.s < s + BOX + FEED_CLEAR)) return;
-    world.boxes.push({ id: world.nextBoxId++, route: k, path: route.path, s, prevS: s, size: BOX, width: BOX_WIDTH, hit: false });
+    world.boxes.push({ id: world.nextBoxId++, route: k, path: route.path, s, prevS: s, size: BOX, width: BOX_WIDTH, hit: false,
+      paint: routeColour(k) });
     feeder.timeLeft = feeder.least + world.random() * feeder.extra;    // boxes come at uneven times
   });
 }

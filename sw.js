@@ -6,10 +6,9 @@ const VERSION = `sim3d-v${V}`;
 
 const FILES = [
   './', './manifest.webmanifest',
-  ...['main', 'sim', 'logic', 'view', 'scl', 'wiring', 'panel', 'merge_sim', 'merge_logic', 'builder', 'build_logic',
-    'share', 'parts', 'music', 'sound', 'update', 'awake', 'install', 'operator', 'operator_core']
+  ...['main', 'sim', 'view', 'scl', 'wiring', 'panel', 'merge_sim', 'merge_logic', 'builder', 'build_logic',
+    'share', 'parts', 'music', 'sound', 'update', 'awake', 'install', 'operator', 'operator_core', 'link']
     .map((name) => `./${name}.js?v=${V}`),
-  `./demo/FB_Demo_Line.scl?v=${V}`,
   './lib/three.module.min.js', './lib/OrbitControls.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
@@ -47,7 +46,8 @@ self.addEventListener('fetch', (event) => {
     try {
       // 'no-cache' asks the server whether the file changed, so an update arrives at once
       const answer = await fetch(request.url, { cache: 'no-cache' });
-      if (answer.ok) await store.put(request.url, answer.clone());
+      // (the one-time address update.js opens is not worth keeping)
+      if (answer.ok && !url.searchParams.has('u')) await store.put(request.url, answer.clone());
       return answer;
     } catch (error) {
       // a start address with something added behind it still opens the start page

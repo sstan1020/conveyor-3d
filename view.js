@@ -19,7 +19,14 @@ const READER_OFF = 0x3b82c4; // beam of a box reader that sees nothing
 const SWITCH_ON = 0xff9f1a;  // arrow of a divert switch that sends the next box off
 const SWITCH_OFF = 0xf1efe8; // ... and straight on
 // box colours by the number a box reader tells: [body, edges]
-const BOX_LOOKS = { 1: [0xd9453a, 0x6d150e], 2: [0x3a7bd0, 0x10335f], 3: [0x4ca34c, 0x1a4a1a], 4: [0xf0c419, 0x7a5f00] };
+const BOX_LOOKS = { 1: [0xd9453a, 0x6d150e], 2: [0x3a7bd0, 0x10335f], 3: [0x4ca34c, 0x1a4a1a], 4: [0xf0c419, 0x7a5f00],
+  5: [0x9b59d0, 0x4b1f70], 6: [0x22b3c2, 0x0b5560] };
+const RAIL = 0xdde3ea;       // side rails of the line belt
+// a colour of its own (a number of 24 bits) with darker edges, or the look of a box colour number
+const darker = (colour) => new THREE.Color(colour).multiplyScalar(0.35).getHex();
+const lookOf = (box) => (box.paint !== undefined ? [box.paint, darker(box.paint)] : BOX_LOOKS[box.colour]);
+// rails of a side belt: a box colour number, or a colour of its own
+const railColour = (rail) => (rail === undefined ? RAIL : BOX_LOOKS[rail]?.[0] ?? rail);
 
 // coveredTop: how many pixels at the top a tall screen has covered by the card
 export function createView(container, world, coveredTop = () => 0) {
@@ -38,7 +45,7 @@ export function createView(container, world, coveredTop = () => 0) {
 
   const important = new THREE.Box3();    // everything the camera has to keep in sight
   const frames = new Map();    // motor id -> material of its frame
-  const beams = new Map();     // sensor id -> material of its light beam
+  const beams = new Map();     // sensor id -> { beam, posts }: the materials that change colour
   const switches = [];         // divert switches: { name, straight, away } arrows on the belt
   let machine = null;          // everything that belongs to one machine, replaced as a whole
 
@@ -67,20 +74,20 @@ export function createView(container, world, coveredTop = () => 0) {
     }
 
     for (const sensor of world.sensors) {
-      const { model, beam } = buildSensor(sensor.path ?? world.path, sensor);
+      const { model, ...parts } = buildSensor(sensor.path ?? world.path, sensor);
       machine.add(model);
-      beams.set(sensor.id, beam);
+      beams.set(sensor.id, parts);
     }
     for (const reader of world.readers ?? []) {
-      const { model, beam } = buildSensor(reader.path ?? world.path, reader, true);
+      const { model, ...parts } = buildSensor(reader.path ?? world.path, reader, true);
       machine.add(model);
-      beams.set(reader.id, beam);
+      beams.set(reader.id, parts);
     }
     for (const divert of world.diverts ?? []) {
       // the eye just before the parting place, named like the switch
-      const { model, beam } = buildSensor(world.path, { id: divert.name, at: divert.leaveS - SWITCH_EYE_BEFORE });
+      const { model, ...parts } = buildSensor(world.path, { id: divert.name, at: divert.leaveS - SWITCH_EYE_BEFORE });
       machine.add(model);
-      beams.set(`${divert.name}_At`, beam);
+      beams.set(`${divert.name}_At`, parts);
       // two arrows on the belt after the parting place: the one that shows is the way the next box goes
       const straight = arrowOn(world.path, divert.leaveS + 0.15, SWITCH_OFF);
       const away = arrowOn(divert.way, divert.leaveS + 0.55, SWITCH_ON);
@@ -109,8 +116,8 @@ export function createView(container, world, coveredTop = () => 0) {
       present.add(box.id);
       if (boxModels.has(box.id)) continue;
       const width = box.width ?? box.size;
-      const shape = `${box.size}x${width}x${box.colour ?? 0}`;
-      if (!boxShapes.has(shape)) boxShapes.set(shape, buildBox(box.size, width, BOX_LOOKS[box.colour]));
+      const shape = `${box.size}x${width}x${box.paint ?? box.colour ?? 0}`;
+      if (!boxShapes.has(shape)) boxShapes.set(shape, buildBox(box.size, width, lookOf(box)));
       const model = boxShapes.get(shape).clone();
       if (box.dest || box.text) {    // its information, written on top
         const label = buildLabel(box, width);
@@ -257,6 +264,14 @@ export function createView(container, world, coveredTop = () => 0) {
   return {
     camera,
     boxModels,
+    // the angle of the view in degrees: x looks down or up, y turns round, z leans (stays 0)
+    angles() {
+      const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+      const degrees = (radians) => Math.round(THREE.MathUtils.radToDeg(radians)) + 0;
+      return { x: degrees(euler.x), y: degrees(euler.y), z: degrees(euler.z) };
+    },
+    // for checking: the colours a photo eye or reader shows now, [beam, first post]
+    sensorColours: () => Object.fromEntries([...beams].map(([id, { beam, posts }]) => [id, [beam.color.getHex(), posts[0].color.getHex()]])),
     // takes the picture away again (used when a scene is built anew)
     dispose() {
       window.removeEventListener('resize', resize);
@@ -306,8 +321,12 @@ export function createView(container, world, coveredTop = () => 0) {
         material.color.setHex(worldNow.selected === motor ? SELECTED
           : worldNow.io.outputs[`${motor}_Run`] ? RUNNING : STANDING);
       }
-      for (const [id, material] of beams) {
-        material.color.setHex(worldNow.io.inputs[id] ? EYE_ON : material.userData.off ?? EYE_OFF);
+      // a photo eye shows what is really in its beam (its signal may be wired the other way round):
+      // the beam and its posts turn green when something touches it
+      for (const [id, { beam, posts }] of beams) {
+        const on = worldNow.blocked?.[id] ?? worldNow.io.inputs[id];
+        beam.color.setHex(on ? EYE_ON : beam.userData.off ?? EYE_OFF);
+        for (const post of posts) post.color.setHex(on ? EYE_ON : post.userData.base);
       }
       for (const { name, straight, away } of switches) {
         away.visible = Boolean(worldNow.io.outputs[name]);
@@ -320,7 +339,7 @@ export function createView(container, world, coveredTop = () => 0) {
         const model = boxModels.get(box.id);
         if (box.hit && !model.userData.hit) {
           model.userData.hit = true;
-          if (!box.colour) model.material = hitMaterial;    // plain cardboard turns red
+          if (!box.colour && box.paint === undefined) model.material = hitMaterial;    // plain cardboard turns red
           model.userData.frame = hitFrame(box.size, box.width ?? box.size);
           model.add(model.userData.frame);    // and every hit box gets a black frame on top
         }
@@ -509,7 +528,7 @@ function buildConveyor(sharedPath, conveyor) {
     for (const gap of [...openings, { from: railEnd, to: railEnd }]) {
       const upTo = Math.min(gap.from, railEnd);
       if (upTo > start) {
-        model.add(barAlongPath(path, start, upTo, side * (BELT_WIDTH / 2 + 0.03), 0.06, top - 0.04, top + 0.08, 0xdde3ea));
+        model.add(barAlongPath(path, start, upTo, side * (BELT_WIDTH / 2 + 0.03), 0.06, top - 0.04, top + 0.08, railColour(conveyor.rail)));
       }
       start = Math.max(start, gap.to);
     }
@@ -561,10 +580,13 @@ function buildSensor(path, sensor, reader = false) {
   const pose = poseOnPath(path, sensor.at);
   const reach = BEAM_REACH;
 
+  const posts = [];    // their materials turn green with the beam
+  const keepColour = (mesh) => { mesh.material.userData.base = mesh.material.color.getHex(); posts.push(mesh.material); };
   for (const side of [-1, 1]) {
-    const post = reader ? block(0.07, 1.16, 0.07, 0x2a4d78) : block(0.07, 0.62, 0.07, 0x454e5c);
+    const post = reader ? block(0.07, 1.16, 0.07, 0x2a4d78) : block(0.08, 0.62, 0.08, 0x454e5c);
     post.position.set(...beside(pose, side * reach, BELT_TOP + (reader ? 0.32 : 0.05)));
     post.rotation.y = -pose.angle;
+    keepColour(post);
     model.add(post);
   }
   if (reader) {    // the bar across and the head, high enough for a box to pass under
@@ -572,6 +594,7 @@ function buildSensor(path, sensor, reader = false) {
       const part = block(length, height, width, 0x2a4d78);
       part.position.set(pose.x, BELT_TOP + y, pose.z);
       part.rotation.y = -pose.angle;
+      keepColour(part);
       model.add(part);
     }
   }
@@ -587,11 +610,16 @@ function buildSensor(path, sensor, reader = false) {
   plate.position.set(...beside(pose, -(reach + 0.15), BELT_TOP + (reader ? 1.06 : 0.62)));
   model.add(plate);
 
-  return { model, beam: beam.material };
+  return { model, beam: beam.material, posts };
 }
 
-function buildBox(size, width, [body, edge] = [0xe0953f, 0x5e3608]) {
+function buildBox(size, width, look) {
+  const [body, edge] = look ?? [0xe0953f, 0x5e3608];
   const model = block(size, size, width, body);    // length along travel, height, width across
+  if (look) {    // a coloured box lights a little in its own colour: its shaded sides stay that colour
+    model.material.emissive.setHex(body);
+    model.material.emissiveIntensity = 0.28;
+  }
   const edges = new THREE.LineSegments(
     new THREE.EdgesGeometry(model.geometry),
     new THREE.LineBasicMaterial({ color: edge }),

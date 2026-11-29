@@ -43,8 +43,10 @@ function choice(options, value, onChange) {
 
 // panel: where it is drawn. world(): the machine of the moment. nameOf(key): a signal in words.
 // changed(): the variables of the table changed. close(): the ✕ button.
-export function createOperator({ panel, key, world, nameOf, changed, resized, close }) {
-  let devices = load();
+// shared: a panel that came with a link; the panel kept here stays untouched.
+export function createOperator({ panel, key, world, nameOf, changed, resized, close, shared }) {
+  const borrowed = shared !== undefined && shared !== null;
+  let devices = borrowed ? tidyDevices(shared) : load();
   const state = createPanelState();
   let editing = devices.length === 0;
   let chosen = null;    // the variable name of the device whose settings are shown
@@ -55,6 +57,7 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
   }
 
   function keep() {
+    if (borrowed) return;
     try { localStorage.setItem(key, JSON.stringify(devices)); } catch { /* private window: not kept */ }
   }
 
@@ -65,6 +68,7 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
 
   function change(next) {
     devices = tidyDevices(next);
+    if (borrowed) document.body.dataset.unsaved = 'yes';    // update.js must not throw this away
     keep();
     attach(world());
     draw();
@@ -80,7 +84,7 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
     const [standing, lit] = CAPS[device.colour];
     cap.style.setProperty('--standing', standing);
     cap.style.setProperty('--lit', lit);
-    const what = device.mode === 'program' ? device.var
+    const what = device.mode === 'program' ? device.var + (device.contact === 'nc' ? ' 常闭' : '')
       : device.kind === 'lamp' ? `跟着 ${device.target || '?'}` : `直接 ${device.target === 'all' ? '全部' : device.target === 'supply' ? '供箱' : device.target || '?'}`;
     out.append(cap, element('span', device.name, 'devName'), element('small', what));
     if (editing) {
@@ -113,7 +117,7 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
     const lamp = device.kind === 'lamp';
     out.append(element('h2', `${KINDS[device.kind].label}（${device.var}）`), row('名字', name),
       row('颜色', choice(Object.entries(COLOURS), device.colour, set('colour'))),
-      row('作用', choice([['program', `接到程序（变量 ${device.var}）`], ['direct', lamp ? '直接跟着一个信号' : '直接起作用']], device.mode, (mode) => {
+      row('作用', choice([['program', `接程序（${device.var}）`], ['direct', lamp ? '跟着信号' : '直接控制']], device.mode, (mode) => {
         const io = world().io;
         const target = (lamp ? lampTargets(io) : actTargets(io))[0] ?? '';
         change(devices.map((d, i) => (i === index ? { ...d, mode, target: d.target || target } : d)));
@@ -123,15 +127,19 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
         ? lampTargets(world().io).filter((k) => k !== device.var).map((k) => [k, `${k}（${nameOf(k)}）`])
         : actTargets(world().io).map((t) => [t, targetText(t)]);
       if (!options.some(([value]) => value === device.target)) options.unshift([device.target, device.target ? `${device.target}（现在没有）` : '请选择']);
-      out.append(row(lamp ? '跟着哪个信号' : '作用在哪里', choice(options, device.target, set('target'))));
+      out.append(row(lamp ? '跟着' : '控制', choice(options, device.target, set('target'))));
+    }
+    if (!lamp && device.mode === 'program') {
+      out.append(row('触点', choice([['no', '常开（动作 = TRUE）'], ['nc', '常闭（动作 = FALSE）']], device.contact, set('contact'))));
     }
     const how = {
-      button: device.mode === 'program' ? '按住时变量是 TRUE，点一下给一个短脉冲。' : '每按一下：停，再按一下：恢复。',
-      switch: device.mode === 'program' ? '拨一下换一次：开是 TRUE。' : '开着时照常运行，关掉时停。',
-      estop: device.mode === 'program' ? '按下后一直是 TRUE，再点一下转开复位。' : '按下时停，再点一下转开复位。',
-      lamp: device.mode === 'program' ? '程序或 SCL 决定亮灭。' : '信号开着就亮。',
+      button: device.mode === 'program' ? '' : '按一下停，再按恢复',
+      switch: device.mode === 'program' ? '' : '开着运行，关掉停',
+      estop: '再点一下复位',
+      lamp: '',
     }[device.kind];
-    out.append(element('div', how, 'note'), button('删除这个', () => { chosen = null; change(devices.filter((_, i) => i !== index)); }));
+    if (how) out.append(element('div', how, 'note'));
+    out.append(button('删除这个', () => { chosen = null; change(devices.filter((_, i) => i !== index)); }));
     return out;
   }
 
@@ -142,7 +150,7 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
     const head = element('div', undefined, 'operatorHead');
     head.append(element('b', '操作台'), button(editing ? '完成' : '编辑', () => { editing = !editing; chosen = null; draw(); resized(); }), button('✕', close));
     panel.append(head);
-    if (!devices.length && !editing) panel.append(element('div', '还没有按钮和灯。点“编辑”添加。', 'note'));
+    if (!devices.length && !editing) panel.append(element('div', '点“编辑”添加按钮和灯', 'note'));
     const grid = element('div', undefined, 'devices');
     for (const device of devices) grid.append(tile(device));
     panel.append(grid);
@@ -156,7 +164,7 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
       panel.append(add);
       const picked = devices.find((d) => d.var === chosen);
       if (picked) panel.append(settings(picked));
-      else panel.append(element('div', devices.length ? '点上面的一个，改名字、颜色和作用。' : '数量不限，最多 24 个。名字和作用都能改。', 'note'));
+      else if (devices.length) panel.append(element('div', '点一个可以改', 'note'));
     }
     panel.scrollTop = scroll;
     show();
@@ -181,6 +189,14 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
     draw,
     show,
     devices: () => devices,
+    // devices made for a program (their names are theirs already); the table gets their variables
+    add(list) {
+      devices = tidyDevices([...devices, ...list]);
+      [editing, chosen] = [false, null];    // ready to be used: a tap works the device
+      keep();
+      attach(world());
+      draw();
+    },
     // the scan: before the program, after the program, after the machine
     before: (machine, dt) => state.writeInputs(devices, machine.io, dt),
     cut: (machine) => { machine.supplyOff = state.cut(devices, machine.io); },
@@ -188,7 +204,7 @@ export function createOperator({ panel, key, world, nameOf, changed, resized, cl
     // a variable of the panel in words, for the variable table
     describe(variable) {
       const device = devices.find((d) => d.var === variable);
-      return device ? `操作台：${device.name}` : null;
+      return device ? `操作台：${device.name}${device.contact === 'nc' ? '（常闭）' : ''}` : null;
     },
   };
 }

@@ -1,8 +1,9 @@
-// "自己搭": the list of parts the user builds, its settings panel, undo, and keeping it in this
-// browser. No 3D and no machine here; the page shows each new list through `onChange`.
+// The line editor: the list of parts of a built line, its settings panel, undo, and keeping it in
+// this browser. No 3D and no machine here; the page shows each new list through `onChange`.
+// Visitors do not see it: a test line from a link is read here and only run.
 // The line is a chain of parts. At any angle, a branch comes into one of its straight parts, or a
 // divert leaves it.
-import { U_LINE, pieceOf, poseOnPath, pathLength, shortestBranch, boxCutsBeam, JOIN_RADIUS } from 'app/sim';
+import { pieceOf, poseOnPath, pathLength, shortestBranch, boxCutsBeam, JOIN_RADIUS } from 'app/sim';
 
 const KEY = 'sim3d-layout';
 const STARTER = { parts: [{ type: 'straight', length: 3, speed: 0.5 }], eyes: [], branches: [], diverts: [], end: 'stop', supply: { every: 3, perBatch: Infinity, pause: 0 } };
@@ -13,7 +14,9 @@ const MOST_DIVERTS = 4;
 const FIRST_PARTING = 1;          // metres: a divert on the first part parts after the supply and its switch eye
 const MOST_READERS = 6;           // box readers, on the line and on the branches together
 const COLOUR_CHOICES = [['plain', '原色'], ['red', '红'], ['blue', '蓝'], ['green', '绿'], ['yellow', '黄'],
-  ['cycle', '轮流：红蓝绿黄'], ['random', '随机']];
+  ['purple', '紫'], ['cyan', '青'], ['cycle', '轮流 红蓝绿黄'], ['random', '随机']];
+// a new branch gets boxes in the colour of its rails, so each box shows where it came from
+const BRANCH_BOXES = ['red', 'blue', 'green', 'yellow', 'purple', 'cyan'];
 const SHORTEST_PART = 0.8;    // metres, for a curve measured along its middle line
 
 // ----- the list of parts -----
@@ -54,7 +57,8 @@ export const eyeCount = (layout) => layout.eyes.length + bothSides(layout).reduc
 // Turns anything (a typed value, something kept from before) into a list that can be built.
 // What had to be changed shows at once in the fields.
 export function tidy(raw) {
-  const parts = (Array.isArray(raw?.parts) ? raw.parts : []).slice(0, MOST_PARTS).map((part) => {
+  const parts = (Array.isArray(raw?.parts) ? raw.parts : []).filter((part) => part && typeof part === 'object')
+    .slice(0, MOST_PARTS).map((part) => {
     const speed = number(part.speed, 0.5, 0.05, 2);
     if (part.type !== 'curve') return { type: 'straight', length: number(part.length, 2, SHORTEST_PART, 20), speed };
     const radius = number(part.radius, 1.6, 0.8, 10);
@@ -64,9 +68,9 @@ export function tidy(raw) {
   if (!parts.length) parts.push({ ...STARTER.parts[0] });
   const onPart = (index) => Number.isInteger(index) && index >= 0 && index < parts.length;
   const eyes = (Array.isArray(raw?.eyes) ? raw.eyes : [])
-    .filter((eye) => onPart(eye.part))
+    .filter((eye) => onPart(eye?.part))
     .slice(0, MOST_EYES)
-    .map((eye) => ({ part: eye.part, at: number(eye.at, 0.5, 0, floorTo(partLength(parts[eye.part]))) }));
+    .map((eye) => ({ part: eye.part, at: number(eye.at, 0.5, 0, floorTo(partLength(parts[eye.part]))), nc: eye.nc === true }));
   let room = MOST_EYES - eyes.length;
   const readers = (Array.isArray(raw?.readers) ? raw.readers : [])
     .filter((reader) => onPart(reader?.part))
@@ -80,10 +84,10 @@ export function tidy(raw) {
       const angle = number(branch.angle, 45, 15, 90);
       const length = number(branch.length, 3, shortestBranch(angle), 20);
       const own = (Array.isArray(branch.eyes) ? branch.eyes : []).slice(0, room)
-        .map((eye) => ({ at: number(eye.at, eyePlace(length, angle), 0, length) }));
+        .map((eye) => ({ at: number(eye?.at, eyePlace(length, angle), 0, length), nc: eye?.nc === true }));
       room -= own.length;
       const ownReaders = (Array.isArray(branch.readers) ? branch.readers : []).slice(0, readerRoom)
-        .map((reader) => ({ at: number(reader.at, eyePlace(length, angle), 0, length) }));
+        .map((reader) => ({ at: number(reader?.at, eyePlace(length, angle), 0, length) }));
       readerRoom -= ownReaders.length;
       const half = floorTo(parts[branch.part].length / 2);
       return {
@@ -108,10 +112,10 @@ export function tidy(raw) {
       const length = number(divert.length, 3, shortestBranch(angle), 20);
       const farthest = floorTo(length + JOIN_RADIUS * ((angle * Math.PI) / 180));    // from the parting place
       const places = (list, most) => (Array.isArray(list) ? list : []).slice(0, most)
-        .map((one) => ({ at: number(one.at, divertEyePlace(length, angle), 0, farthest) }));
+        .map((one) => ({ at: number(one?.at, divertEyePlace(length, angle), 0, farthest), nc: one?.nc === true }));
       const own = places(divert.eyes, Math.max(0, eyeRoom));
       eyeRoom -= own.length;
-      const ownReaders = places(divert.readers, Math.max(0, readerRoom));
+      const ownReaders = places(divert.readers, Math.max(0, readerRoom)).map(({ at }) => ({ at }));
       readerRoom -= ownReaders.length;
       const earliest = divert.part === 0 ? FIRST_PARTING : 0.5;
       return {
@@ -129,11 +133,6 @@ export function tidy(raw) {
   const end = ['exit', 'stop', 'pick'].includes(raw?.end) ? raw.end : 'stop';
   const every = number(raw?.supply?.every, 3, 1, 60);
   return { parts, eyes, readers, branches, diverts, end, supply: { every, perBatch: Infinity, pause: 0, ...markingOf(raw?.supply) } };
-}
-
-// the starting list made from the U line sample
-function fromULine() {
-  return tidy({ parts: U_LINE.parts.map((part) => ({ ...part, speed: 0.5 })), eyes: U_LINE.eyes, end: U_LINE.end, supply: { every: U_LINE.supply.every } });
 }
 
 // Do parts lie over each other? Two places far apart along the line but close on the floor.
@@ -220,8 +219,8 @@ function textField(value, hint, onChange) {
 function markingRows(spec, set) {
   return [
     row('箱子颜色', choice(COLOUR_CHOICES, spec.colour, set('colour'))),
-    row('目的地号（轮流用）', textField(spec.dest.join(','), '例如 1,2,3', set('dest'))),
-    row('箱子文字（轮流用）', textField(spec.text.join(','), '例如 螺丝,轴承', set('text'))),
+    row('目的地号', textField(spec.dest.join(','), '1,2,3', set('dest'))),
+    row('箱子文字', textField(spec.text.join(','), '螺丝,轴承', set('text'))),
   ];
 }
 
@@ -256,8 +255,10 @@ function button(text, onClick) {
 
 // panel: where the settings go. onChange(layout, motorIndex) rebuilds the picture with that motor
 // marked and returns the machine built from the list (used for the numbers of the photo eyes).
-export function createBuilder({ panel, onChange }) {
-  let layout = load();
+// shared: a line that came with a link; it is only run, and the line kept here stays untouched.
+export function createBuilder({ panel, onChange, shared }) {
+  const borrowed = Boolean(shared);
+  let layout = borrowed ? tidy(shared) : load();
   // a branch or a divert is chosen when its number is set, otherwise the part
   let selected = { part: layout.parts.length - 1, branch: null, divert: null };
   const earlier = [];    // for undo
@@ -272,6 +273,7 @@ export function createBuilder({ panel, onChange }) {
   }
 
   function keep() {
+    if (borrowed) return;
     try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch { /* private window: not kept */ }
   }
 
@@ -359,6 +361,7 @@ export function createBuilder({ panel, onChange }) {
       every: 5,
       eyes: eyeCount(layout) < MOST_EYES ? [{ at: eyePlace(length, 45) }] : [],
       readers: [],
+      colour: BRANCH_BOXES[next.branches.length % BRANCH_BOXES.length],
     });
     change(next, { part: selected.part, branch: next.branches.length - 1, divert: null });
     return true;
@@ -420,24 +423,35 @@ export function createBuilder({ panel, onChange }) {
   const motorOfBranch = (k) => `M${layout.parts.length + k + 1}`;
   const motorOfDivert = (k) => `M${layout.parts.length + layout.branches.length + k + 1}`;
 
-  // one line per photo eye, with the number it has in the variable table
-  function eyeRow(name, from, at, onValue, onRemove) {    // from: what the distance is counted from
-    const field = numberField(at, 0.1, onValue);
-    const line = row(`${name} 离${from}（米）`, field);
+  // one line per photo eye or reader, with the name it has in the variable table. An eye can be
+  // wired "normally open" or "normally closed": contact = { nc, change(nc) }
+  function eyeRow(name, at, onValue, onRemove, contact) {
+    const line = row(`${name} 位置（米）`, numberField(at, 0.1, onValue));
+    if (contact) {
+      const wiring = button(contact.nc ? '常闭' : '常开', () => contact.change(!contact.nc));
+      wiring.title = contact.nc ? '常闭：光束没挡住时信号为开' : '常开：光束挡住时信号为开';
+      if (contact.nc) wiring.className = 'open';
+      line.append(wiring);
+    }
     line.append(button('删', onRemove));
     return line;
   }
+  // the wiring of eye i of a list in a copy of the layout
+  const wired = (eye, pickList) => ({
+    nc: eye.nc,
+    change: (nc) => { const next = copy(); pickList(next).nc = nc; change(next); },
+  });
 
   function partSettings(world) {
     const index = selected.part;
     const part = layout.parts[index];
     const set = (field) => (value) => { const next = copy(); next.parts[index][field] = value; change(next); };
-    const out = [element('h2', `选中：第 ${index + 1} 段（${partName(part)}，电机 M${index + 1}）`)];
+    const out = [element('h2', `第 ${index + 1} 段 ${partName(part)} · M${index + 1}`)];
     if (part.type === 'curve') {
       out.push(
-        row('角度（度）', numberField(part.angle, 5, set('angle'))),
+        row('角度', numberField(part.angle, 5, set('angle'))),
         row('半径（米）', numberField(part.radius, 0.1, set('radius'))),
-        row('往哪边转', choice([['left', '左转'], ['right', '右转']], part.side, set('side'))),
+        row('转向', choice([['left', '左转'], ['right', '右转']], part.side, set('side'))),
       );
     } else {
       out.push(row('长度（米）', numberField(part.length, 0.1, set('length'))));
@@ -447,14 +461,15 @@ export function createBuilder({ panel, onChange }) {
     layout.eyes.map((eye, i) => ({ eye, i })).filter(({ eye }) => eye.part === index).forEach(({ eye, i }) => {
       const at = world.parts[eye.part].from + eye.at;
       const name = world.sensors.find((sensor) => !sensor.path && Math.abs(sensor.at - at) < 1e-9)?.id ?? '光电';
-      out.push(eyeRow(name, '这段起点', eye.at,
+      out.push(eyeRow(name, eye.at,
         (value) => { const next = copy(); next.eyes[i].at = value; change(next); },
-        () => { const next = copy(); next.eyes.splice(i, 1); change(next); }));
+        () => { const next = copy(); next.eyes.splice(i, 1); change(next); },
+        wired(eye, (next) => next.eyes[i])));
     });
     layout.readers.map((reader, i) => ({ reader, i })).filter(({ reader }) => reader.part === index).forEach(({ reader, i }) => {
       const at = world.parts[reader.part].from + reader.at;
       const name = world.readers.find((one) => !one.path && Math.abs(one.at - at) < 1e-9)?.id ?? '读箱器';
-      out.push(eyeRow(name, '这段起点', reader.at,
+      out.push(eyeRow(name, reader.at,
         (value) => { const next = copy(); next.readers[i].at = value; change(next); },
         () => { const next = copy(); next.readers.splice(i, 1); change(next); }));
     });
@@ -481,25 +496,26 @@ export function createBuilder({ panel, onChange }) {
     const branch = layout.branches[k];
     const set = (field) => (value) => { const next = copy(); next.branches[k][field] = value; change(next); };
     const out = [
-      element('h2', `选中：支线 ${k + 1}（电机 ${motorOfBranch(k)}），汇到第 ${branch.part + 1} 段`),
-      row('汇入角度（15 到 90 度）', numberField(branch.angle, 5, set('angle'))),
-      row('从哪边来（顺着主线看）', choice([['left', '左边'], ['right', '右边']], branch.side, set('side'))),
-      row('汇入点离这段起点（米）', numberField(branch.at, 0.1, set('at'))),
-      row(`支线长度（米，最短 ${shortestBranch(branch.angle)}）`, numberField(branch.length, 0.1, set('length'))),
+      element('h2', `支线 ${k + 1} · ${motorOfBranch(k)} · 汇到第 ${branch.part + 1} 段`),
+      row('角度（15–90）', numberField(branch.angle, 5, set('angle'))),
+      row('从哪边来', choice([['left', '左边'], ['right', '右边']], branch.side, set('side'))),
+      row('汇入位置（米）', numberField(branch.at, 0.1, set('at'))),
+      row(`长度（米，≥${shortestBranch(branch.angle)}）`, numberField(branch.length, 0.1, set('length'))),
       row('速度（米/秒）', numberField(branch.speed, 0.05, set('speed'))),
-      row('几秒来一个箱子', numberField(branch.every, 0.5, set('every'))),
+      row('几秒一箱', numberField(branch.every, 0.5, set('every'))),
       ...markingRows(branch, set),
     ];
     // photo eyes of a branch are numbered after those of the line, in the order they are listed
     const names = world.sensors.filter((sensor) => sensor.branch === k).map((sensor) => sensor.id);
     branch.eyes.forEach((eye, i) => {
-      out.push(eyeRow(names[i] ?? '光电', '支线起点', eye.at,
+      out.push(eyeRow(names[i] ?? '光电', eye.at,
         (value) => { const next = copy(); next.branches[k].eyes[i].at = value; change(next); },
-        () => { const next = copy(); next.branches[k].eyes.splice(i, 1); change(next); }));
+        () => { const next = copy(); next.branches[k].eyes.splice(i, 1); change(next); },
+        wired(eye, (next) => next.branches[k].eyes[i])));
     });
     const readerNames = world.readers.filter((reader) => reader.branch === k).map((reader) => reader.id);
     branch.readers.forEach((reader, i) => {
-      out.push(eyeRow(readerNames[i] ?? '读箱器', '支线起点', reader.at,
+      out.push(eyeRow(readerNames[i] ?? '读箱器', reader.at,
         (value) => { const next = copy(); next.branches[k].readers[i].at = value; change(next); },
         () => { const next = copy(); next.branches[k].readers.splice(i, 1); change(next); }));
     });
@@ -517,27 +533,28 @@ export function createBuilder({ panel, onChange }) {
     const set = (field) => (value) => { const next = copy(); next.diverts[k][field] = value; change(next); };
     const name = `D${k + 1}`;
     const out = [
-      element('h2', `选中：分流 ${k + 1}（电机 ${motorOfDivert(k)}，开关 ${name}），从第 ${divert.part + 1} 段分出`),
-      row('分流角度（15 到 90 度）', numberField(divert.angle, 5, set('angle'))),
-      row('往哪边分（顺着主线看）', choice([['left', '左边'], ['right', '右边']], divert.side, set('side'))),
-      row('分流点离这段起点（米）', numberField(divert.at, 0.1, set('at'))),
-      row(`分流长度（米，最短 ${shortestBranch(divert.angle)}）`, numberField(divert.length, 0.1, set('length'))),
+      element('h2', `分流 ${k + 1} · ${motorOfDivert(k)} · 开关 ${name} · 第 ${divert.part + 1} 段`),
+      row('角度（15–90）', numberField(divert.angle, 5, set('angle'))),
+      row('分到哪边', choice([['left', '左边'], ['right', '右边']], divert.side, set('side'))),
+      row('分流位置（米）', numberField(divert.at, 0.1, set('at'))),
+      row(`长度（米，≥${shortestBranch(divert.angle)}）`, numberField(divert.length, 0.1, set('length'))),
       row('速度（米/秒）', numberField(divert.speed, 0.05, set('speed'))),
-      row('分流末端', choice([['exit', '出口（箱子离开）'], ['stop', '挡板（箱子排队）']], divert.end, set('end'))),
+      row('末端', choice([['exit', '出口'], ['stop', '挡板（排队）']], divert.end, set('end'))),
     ];
     const eyes = world.sensors.filter((sensor) => sensor.divert === k).map((sensor) => sensor.id);
     divert.eyes.forEach((eye, i) => {
-      out.push(eyeRow(eyes[i] ?? '光电', '分流点', eye.at,
+      out.push(eyeRow(eyes[i] ?? '光电', eye.at,
         (value) => { const next = copy(); next.diverts[k].eyes[i].at = value; change(next); },
-        () => { const next = copy(); next.diverts[k].eyes.splice(i, 1); change(next); }));
+        () => { const next = copy(); next.diverts[k].eyes.splice(i, 1); change(next); },
+        wired(eye, (next) => next.diverts[k].eyes[i])));
     });
     const readerNames = world.readers.filter((reader) => reader.divert === k).map((reader) => reader.id);
     divert.readers.forEach((reader, i) => {
-      out.push(eyeRow(readerNames[i] ?? '读箱器', '分流点', reader.at,
+      out.push(eyeRow(readerNames[i] ?? '读箱器', reader.at,
         (value) => { const next = copy(); next.diverts[k].readers[i].at = value; change(next); },
         () => { const next = copy(); next.diverts[k].readers.splice(i, 1); change(next); }));
     });
-    out.push(element('div', `箱子车头到分流点时，${name} 开着就分走。${name}_At 是分流点前的开关光电，${name}_Count 是已经过的箱子数。演示逻辑轮流分；载入 SCL 后由 SCL 决定。`, 'note'));
+    out.push(element('div', `${name} 开着时，下一个到分流点的箱子分走`, 'note'));
     const actions = element('div', undefined, 'templates');
     const reading = button('＋读箱器', () => addReader());
     reading.disabled = readerCount(layout) >= MOST_READERS;
@@ -557,10 +574,10 @@ export function createBuilder({ panel, onChange }) {
       button(folded ? '展开设置' : '收起', () => { folded = !folded; show(); }));    // the picture makes room again
     panel.append(head);
     panel.classList.toggle('folded', folded);
-    if (overlaps(layout)) panel.append(element('div', '注意：有两段输送机叠在一起了。', 'warn'));
-    if (branchOverlaps(world)) panel.append(element('div', '注意：有支线或分流和别的输送机叠在一起了。', 'warn'));
+    if (overlaps(layout)) panel.append(element('div', '注意：两段输送机叠在一起了', 'warn'));
+    if (branchOverlaps(world)) panel.append(element('div', '注意：支线或分流和别的输送机叠在一起了', 'warn'));
     const wide = eyesSeeingLine(world);
-    if (wide.length) panel.append(element('div', `注意：${wide.join('、')} 的光束照到主线上，主线的箱子也会挡住它。把它往支线起点挪。`, 'warn'));
+    if (wide.length) panel.append(element('div', `注意：${wide.join('、')} 照到主线了，离主线挪远一点`, 'warn'));
     if (folded) return;
 
     const chips = element('div', undefined, 'chips');
@@ -583,17 +600,14 @@ export function createBuilder({ panel, onChange }) {
 
     panel.append(element('h2', '整条线'));
     panel.append(
-      row('末端', choice([['stop', '挡板（箱子排队）'], ['exit', '出口（箱子离开）'], ['pick', '取货位']], layout.end,
+      row('末端', choice([['stop', '挡板（排队）'], ['exit', '出口'], ['pick', '取货位']], layout.end,
         (value) => { const next = copy(); next.end = value; change(next); })),
-      row('主线几秒来一个箱子', numberField(layout.supply.every, 0.5, (value) => { const next = copy(); next.supply.every = value; change(next); })),
+      row('主线几秒一箱', numberField(layout.supply.every, 0.5, (value) => { const next = copy(); next.supply.every = value; change(next); })),
       ...markingRows(layout.supply, (field) => (value) => { const next = copy(); next.supply[field] = value; change(next); }),
     );
     const templates = element('div', undefined, 'templates');
-    templates.append(
-      button('换成 U 形线', () => change(fromULine(), onlyPart(2))),
-      button('清空重搭', () => change(STARTER, onlyPart(0))),
-    );
-    panel.append(templates, element('div', '选中一段直线，可以加汇入支线或分流支线。支线不会让路，撞到的箱子加黑框。搭好的线保存在这个浏览器里，改错了点“撤销”。', 'note'));
+    templates.append(button('清空重搭', () => change(STARTER, onlyPart(0))));
+    panel.append(templates);
     panel.scrollTop = scroll;
   }
 

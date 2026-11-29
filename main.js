@@ -1,9 +1,7 @@
 // Joins the parts. Every scan: program reads inputs and writes outputs, then the world moves.
 // Every screen frame: run the scans that are due, then draw.
 import { SCAN, createWorld, stepWorld } from 'app/sim';
-import { createLogic } from 'app/logic';
-import { createMergeWorld, stepMergeWorld, bookedFrames, filterFrames, branchColour, MAIN_COLOUR, FILTER_COLOUR,
-  DISTANCES } from 'app/merge-sim';
+import { createMergeWorld, stepMergeWorld, bookedFrames, filterFrames, DISTANCES } from 'app/merge-sim';
 import { createMergeLogic } from 'app/merge-logic';
 import { createView } from 'app/view';
 import { stoppedScan } from 'app/wiring';
@@ -11,33 +9,18 @@ import { createSclPanel } from 'app/panel';
 import { createBuilder } from 'app/builder';
 import { createBuildLogic } from 'app/build-logic';
 import { createOperator } from 'app/operator';
+import { planPanel, KINDS } from 'app/operator-core';
+import { unpackLine } from 'app/link';
 
-// The samples. Each has its own machine, its own demo logic and its own variable names.
-// The address says which one is shown: ...?sample=merge
+// The two pages. Each has its own machine, its own demo logic and its own variable names.
+// Visitors get the merge sample. A test line comes as a link, ...?sample=build#line=..., and is only
+// run. ...?sample=build alone is the line editor: inside use only, no button or menu leads to it.
 const SAMPLES = {
-  line: {
-    makeWorld: createWorld,
-    step: stepWorld,
-    makeLogic: createLogic,
-    programName: '演示逻辑',
-    about: '',
-    scl: true,    // the user's own SCL block can be loaded here
-    example: true,    // the example block fits this machine
-    counts: (w) => `线上 ${w.boxes.length} 个 · 已取走 ${w.picker.taken} 个`,
-    names: {
-      Start: '开始按钮', Stop: '停止按钮', B1: '进料段出口光电', B2: '出料段入口光电', B3: '取货位光电',
-      Enc1: '进料段编码器脉冲', Enc2: '弯道段编码器脉冲', Enc3: '出料段编码器脉冲',
-      M1_Run: '进料段电机', M1_Speed: '进料段速度', M2_Run: '弯道段电机', M2_Speed: '弯道段速度',
-      M3_Run: '出料段电机', M3_Speed: '出料段速度', Pick: '取走箱子', Lamp_Run: '运行灯',
-    },
-  },
   merge: {
     makeWorld: createMergeWorld,
     step: stepMergeWorld,
     makeLogic: () => createMergeLogic(DISTANCES),
-    programName: '汇流演示逻辑',
-    about: '箱子一碰光电就订位，轮到它的时间才放行',
-    legend: [[MAIN_COLOUR, '主线订位'], [branchColour(0), '支线 1'], [branchColour(1), '支线 2'], [FILTER_COLOUR, '滤波']],
+    programName: '汇流演示：碰光电订位，到时间放行',
     scl: false,
     buttons: ['Calib'],    // more push button inputs besides Start and Stop
     // flat frames on the belt: the places the control has booked, and its sensor filters
@@ -46,7 +29,7 @@ const SAMPLES = {
       const booked = scan.booked();
       return [...bookedFrames(w, booked, between), ...filterFrames(w, booked.filter, between)];
     },
-    counts: (w) => `已出线 ${w.delivered} 个 · 撞车 ${w.collisions} 次`,
+    counts: (w) => `出线 ${w.delivered} · 撞车 ${w.collisions} 次`,
     names: {
       Start: '开始按钮', Stop: '停止按钮', Calib: '校准按钮', B0: '主线进料等待光电', B1: '支线 1 等待光电',
       B2: '支线 2 等待光电', B3: '汇流后光电（校准用）', Enc: '合流段编码器脉冲', M0_Run: '主线进料电机', M0_Speed: '主线进料速度', M1_Run: '支线 1 电机',
@@ -54,15 +37,13 @@ const SAMPLES = {
       M3_Speed: '合流段速度', Lamp_Run: '运行灯',
     },
   },
-  // the line the user builds (builder.js); its machine is made from the list of parts
+  // a line made from a list of parts (builder.js): a test line from a link, or one being edited
   build: {
     step: stepWorld,
-    programName: '演示逻辑：电机全开，分流轮流分',
-    about: '',
+    programName: '演示：电机全开，分流轮流分',
     scl: true,
-    example: false,
-    counts: (w) => `线上 ${w.boxes.length} 个 · 出线 ${w.delivered + w.picker.taken} 个`
-      + (w.branches.length || w.diverts.length ? ` · 撞车 ${w.collisions} 次` : ''),
+    counts: (w) => `线上 ${w.boxes.length} · 出线 ${w.delivered + w.picker.taken}`
+      + (w.collisions ? ` · 撞车 ${w.collisions} 次` : ''),
     // motor n is a part of the line, after the last part a branch, after the last branch a divert
     nameOf: (key, w) => {
       const [, reader, what] = /^Rd(\d+)(?:_(Color|Id|Dest|Text))?$/.exec(key) ?? [];
@@ -72,7 +53,7 @@ const SAMPLES = {
       const [, divert, signal] = /^D(\d+)(?:_(At|Count))?$/.exec(key) ?? [];
       if (divert) return `分流 ${divert} ${{ At: '开关光电：分流点前有箱子', Count: '分流点已经过的箱子数' }[signal] ?? '开关（开 = 分走）'}`;
       const [, kind, n, field] = /^(B|Enc|M)(\d+)(?:_(Run|Speed))?$/.exec(key) ?? [];
-      if (kind === 'B') return `光电 ${n}`;
+      if (kind === 'B') return `光电 ${n}${w.sensors.find((sensor) => sensor.id === key)?.nc ? '（常闭）' : ''}`;
       const sideBelts = n - w.parts.length;
       const where = sideBelts > w.branches.length ? `分流 ${sideBelts - w.branches.length} ` : sideBelts > 0 ? `支线 ${sideBelts} ` : `第 ${n} 段`;
       if (kind === 'Enc') return `${where}编码器脉冲`;
@@ -82,14 +63,25 @@ const SAMPLES = {
   },
 };
 const asked = new URLSearchParams(location.search).get('sample');
-const sampleName = asked === 'merge' || asked === 'build' ? asked : 'line';
+const linked = asked === 'build' && location.hash.startsWith('#line=') ? location.hash.slice(6) : null;
+const shared = linked === null ? null : await unpackLine(linked);
+const broken = linked !== null && !shared;    // a link that cannot be read opens the start page
+if (broken) history.replaceState(null, '', './');
+const sampleName = asked === 'build' && !broken ? 'build' : 'merge';
 const sample = SAMPLES[sampleName];
+
+const say = (text, seconds = 5) => dispatchEvent(new CustomEvent('sim3d-say', { detail: { text, seconds } }));
+window.addEventListener('hashchange', () => location.reload());    // another link opened in this tab
 
 const builderPanel = document.getElementById('builder');
 let editing = sampleName === 'build';    // building: the picture stands still
 let afterEdit = () => {};                // set below, once there is a picture
 const builder = sampleName === 'build'
-  ? createBuilder({ panel: builderPanel, onChange: (layout, selected) => afterEdit(layout, selected) })
+  ? createBuilder({
+    panel: builderPanel,
+    onChange: (layout, selected) => afterEdit(layout, selected),
+    shared: shared?.layout,
+  })
   : null;
 let world = builder ? createWorld(builder.layout()) : sample.makeWorld();
 // the program that runs without an SCL block; the one for a built line goes with its list of parts
@@ -142,64 +134,47 @@ const operator = createOperator({
   changed: () => onVariables(),
   resized: () => onOperatorSize(),
   close: () => document.getElementById('openOperator').click(),
+  shared: shared?.panel,
 });
 operator.attach(world);
+// for the share button: the line and the panel on the screen
+if (builder) window.simLine = () => ({ layout: builder.layout(), panel: operator.devices() });
 
 // ----- which sample -----
 // set up before the 3D picture, which needs the final height of the card
 
-for (const link of document.querySelectorAll('.samples a')) {
-  if (link.dataset.sample === sampleName) link.setAttribute('aria-current', 'page');
-}
-const about = document.getElementById('about');
-about.textContent = sample.about;
-about.hidden = !sample.about;
+document.getElementById('home').hidden = !builder;
 document.getElementById('toggleScl').hidden = !sample.scl;
-for (const part of document.querySelectorAll('.sclKey')) part.hidden = !sample.scl;
 const cellsButton = document.getElementById('toggleCells');    // shows or hides the frames
 cellsButton.hidden = !sample.frames;
 let showFrames = true;
-const legend = document.getElementById('legend');    // what the colours of the frames mean
-for (const [colour, text] of sample.legend ?? []) {
-  const item = document.createElement('span');
-  const mark = document.createElement('i');
-  mark.style.borderColor = `#${colour.toString(16).padStart(6, '0')}`;
-  item.append(mark, text);
-  legend.append(item);
-}
-legend.hidden = !sample.legend;
 cellsButton.addEventListener('click', () => {
   showFrames = !showFrames;
   cellsButton.classList.toggle('open', showFrames);
-  legend.hidden = !(sample.legend && showFrames);
 });
 
 // ----- calibration (the sample whose logic measures its distances) -----
 
-const calibLine = document.getElementById('calib');
-const calibText = document.getElementById('calibText');
 const calibButton = document.getElementById('calibrate');
 const INFEED_NAMES = ['主线', '支线 1', '支线 2'];
 const distanceText = (distance) => INFEED_NAMES.map((name, k) => `${name} ${distance[`B${k}`]}`).join(' · ');
 let lastReport = 0;    // number of the last calibration that has been told
+let calibState = '';   // what a running calibration is doing: shown in the status line
 
+// the button is in the menu; how a calibration goes is in the status line, the result in a message
 function showCalibration() {
   const now = programScan.calibration?.();
-  calibLine.hidden = !now;
+  calibButton.hidden = !now;
+  calibState = '';
   if (!now) return;
   const { running, report } = now;
-  // short names here: the card must stay small on a small phone
-  let lines = [`${now.measured ? '已校准' : '图纸'}距离（脉冲）`,
-    ['主', '支1', '支2'].map((name, k) => `${name} ${now.distance[`B${k}`]}`).join(' · ')];
   if (running) {
-    const who = running.infeed === 0 ? '主线的' : `${INFEED_NAMES[running.infeed]} 的`;
-    if (!world.io.outputs.Lamp_Run) lines = ['校准暂停', '点“开始”继续'];
-    else if (running.counted !== null) lines = [`校准中：${who}箱子已放行`, `已数 ${running.counted} 脉冲`];
-    else if (running.clearing) lines = ['校准中', '等 B3 前面的箱子走完'];
-    else lines = ['校准中', `等${who}箱子到光电`];
+    const who = INFEED_NAMES[running.infeed];
+    calibState = !world.io.outputs.Lamp_Run ? '校准暂停，点“开始”继续'
+      : running.counted !== null ? `校准中 · ${who}：数到 ${running.counted}`
+        : running.clearing ? '校准中 · 等线走空' : `校准中 · 等${who}的箱子`;
   }
-  setText(calibText, lines.join('\n'));
-  setText(calibButton, running ? '取消' : '校准');
+  setText(calibButton, running ? '取消校准' : '校准');
   if (report && report.number !== lastReport) {
     lastReport = report.number;
     const said = report.done ? `校准完成（脉冲）：${distanceText(now.distance)}` : '校准没有完成，距离保持原来的数';
@@ -211,8 +186,8 @@ function showCalibration() {
 if (!builder) for (let i = 0; i < 45 / SCAN; i++) plcScan();
 showCalibration();    // its line is part of the card, whose height the picture needs
 
-const card = document.querySelector('.card');
-const view = createView(document.getElementById('scene'), world, () => card.getBoundingClientRect().bottom);
+const cardHead = document.querySelector('.cardHead');    // the part of the card that is always there
+const view = createView(document.getElementById('scene'), world, () => cardHead.getBoundingClientRect().bottom);
 window.simWorld = world;    // lets a test look at the numbers
 window.simView = view;
 
@@ -228,7 +203,7 @@ const cells = [];    // one entry per variable: where it comes from and its cell
 function buildTable() {
   table.textContent = '';
   cells.length = 0;
-  for (const [title, group] of [['输入（传感器、按钮 → 程序）', 'inputs'], ['输出（程序 → 电机）', 'outputs']]) {
+  for (const [title, group] of [['输入', 'inputs'], ['输出', 'outputs']]) {
     const heading = document.createElement('h2');
     heading.textContent = title;
     table.append(heading);
@@ -253,8 +228,19 @@ if (sample.scl) {
   sclPanel = createSclPanel({
     panel: scl,
     table: () => world.io,
-    example: sample.example,
     makeDemoScan: makeDemo,
+    // the program's buttons and lamps are put on the operator panel by themselves
+    fitPanel: (places, wiring) => {
+      const plan = planPanel(places, wiring, operator.devices());
+      if (plan.add.length) {
+        operator.add(plan.add);
+        buildTable();
+        showPanel(operatorPanel, true);
+        onOperatorSize();
+        say(`按程序在操作台做好了：${plan.add.map((d) => `${KINDS[d.kind].label} ${d.name}`).join('、')}`, 8);
+      }
+      return plan;
+    },
     // data-own-program tells update.js not to reload by itself while a loaded block is running
     useDemo: () => { programScan = makeDemo(); programName = sample.programName; delete document.body.dataset.ownProgram; },
     useBlock: (scan, name) => { programScan = scan; programName = name; document.body.dataset.ownProgram = 'yes'; },
@@ -289,6 +275,51 @@ for (const [id, own] of panels) {
 }
 onVariables = () => { buildTable(); sclPanel?.refresh(false); };
 
+// ----- the menu at the top left -----
+
+const menu = document.getElementById('menu');
+const menuButton = document.getElementById('menuButton');
+const musicPanel = document.getElementById('musicPanel');
+function showMenu(open) {
+  menu.hidden = !open;
+  menuButton.setAttribute('aria-expanded', String(open));
+  menuButton.classList.toggle('open', open);
+}
+menuButton.addEventListener('click', () => showMenu(menu.hidden));
+for (const id of ['openParts', 'openMusic', 'openOperator', 'share']) {
+  document.getElementById(id).addEventListener('click', () => showMenu(false));
+}
+// A click or touch anywhere else closes what is open; the right mouse button closes everything.
+// A drag that turns or moves the picture closes nothing. The block editor is not a pop-up and stays.
+// keep: where a click does not close it (the pop-up itself, its button, the bottom buttons, and the
+// panels used together while testing: variable table, SCL and operator panel)
+const WORKING = '#table, #scl, #operator, .bar';
+const POPUPS = [
+  { own: menu, keep: '.card', close: () => showMenu(false) },
+  { own: table, keep: WORKING, close: () => showPanel(table, false) },
+  { own: scl, keep: WORKING, close: () => showPanel(scl, false) },
+  { own: musicPanel, keep: '#musicPanel, #openMusic, .bar', close: () => showPanel(musicPanel, false) },
+  { own: operatorPanel, keep: `${WORKING}, #openOperator`, close: () => click('openOperator') },
+];
+let pressed = null;    // where and on what the finger or mouse button went down
+document.addEventListener('pointerdown', (event) => {
+  pressed = { x: event.clientX, y: event.clientY, target: event.target, button: event.button };
+}, true);
+document.addEventListener('pointerup', (event) => {
+  const from = pressed;
+  pressed = null;
+  if (!from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > 8) return;    // a drag
+  const right = from.button === 2;
+  if (right && !document.getElementById('parts').hidden) click('partsClose');
+  for (const popup of POPUPS) {
+    if (!popup.own.hidden && (right || !from.target.closest?.(popup.keep))) popup.close();
+  }
+}, true);
+// the browser's own right-click menu would get in the way (typed fields keep it)
+document.addEventListener('contextmenu', (event) => {
+  if (!event.target.closest?.('input, textarea, #toast')) event.preventDefault();
+});
+
 // ----- keyboard shortcuts (computer) -----
 
 const click = (id) => document.getElementById(id).click();
@@ -300,8 +331,9 @@ function showBar() {
   const only = (ids, shown) => { for (const id of ids) document.getElementById(id).hidden = !shown; };
   if (!builder) return only(['addStraight', 'addCurve', 'addEye', 'undo', 'runBuild', 'editBuild'], false);
   only(['addStraight', 'addCurve', 'addEye', 'undo', 'runBuild'], editing);
-  only(['start', 'stop', 'toggleTable', 'editBuild'], !editing);
-  only(['share', 'toggleCells'], false);    // sharing a built line comes in a later step
+  only(['start', 'stop', 'toggleTable'], !editing);
+  only(['editBuild'], !editing && !shared);    // a line from a link is only run
+  only(['toggleCells'], false);
   only(['toggleScl', 'openOperator'], !editing);
   builderPanel.hidden = !editing;
   if (editing) {    // while building, the settings have the screen
@@ -324,7 +356,7 @@ function makeRoom() {
   const operatorBelow = !operatorPanel.hidden && !operatorBeside() ? operatorPanel.offsetHeight + 8 : 0;
   world.bottomStrip = 80 + (shown && !wide ? builderPanel.offsetHeight + 8 : 0) + operatorBelow;
   world.rightStrip = shown && wide && !builderPanel.classList.contains('folded') ? builderPanel.offsetWidth + 16 : 0;
-  world.topStrip = shown && !wide ? card.getBoundingClientRect().bottom : undefined;    // below the card
+  world.topStrip = shown && !wide ? cardHead.getBoundingClientRect().bottom : undefined;    // below the card
 }
 
 function use(next) {
@@ -371,9 +403,15 @@ if (builder) {
     }
   });
   builder.show();
+  if (shared) {    // someone opening a link sees it run at once
+    document.getElementById('runBuild').click();
+    if (operator.devices().length) showPanel(operatorPanel, true);
+    say('测试线已打开', 4);
+  }
 } else {
   showBar();
   if (operatorWanted()) showPanel(operatorPanel, true);
+  if (broken) say('这个链接读不了，打开的是支线汇流', 7);
 }
 onOperatorSize = () => { makeRoom(); view.refit(); };
 if (!operatorPanel.hidden) onOperatorSize();
@@ -386,7 +424,7 @@ const keys = {
   KeyP: () => { if (!editing) click('openOperator'); },
   KeyO: () => { if (!sclPanel || editing) return; if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
   KeyR: () => view.resetView(),
-  Escape: () => { for (const [id, own] of panels) if (!own.hidden) click(id); },
+  Escape: () => { showMenu(false); for (const [id, own] of panels) if (!own.hidden) click(id); },
 };
 
 window.addEventListener('keydown', (event) => {
@@ -403,25 +441,23 @@ window.addEventListener('keydown', (event) => {
 // ----- screen -----
 
 const readout = document.getElementById('readout');
-const programLine = document.getElementById('programName');
 
 function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 
+const angleChip = document.getElementById('angle');
+
 function showNumbers() {
-  if (editing) {
-    const branchNote = (world.branches.length ? ` · 支线 ${world.branches.length} 条` : '')
-      + (world.diverts.length ? ` · 分流 ${world.diverts.length} 条` : '');
-    const readerNote = world.readers.length ? ` · 读箱器 ${world.readers.length} 个` : '';
-    setText(readout, `✎ 编辑中 · 输送机 ${world.parts.length} 段${branchNote} · 光电 ${world.sensors.length} 个${readerNote}`);
-    setText(programLine, '新零件接在最后。改好后点“运行”。');
-    return;
-  }
+  const angle = view.angles();
+  setText(angleChip, `视角 X ${angle.x}° · Y ${angle.y}° · Z ${angle.z}°`);
+  // one line at the top left; a loaded SCL block is named under it
   const state = world.io.outputs.Lamp_Run ? '● 运行中' : '■ 已停止';
-  setText(readout, `${state} · ${sample.counts(world)}`);
-  setText(programLine, `程序：${programName}`);
-  if (table.hidden) return;
+  const own = document.body.dataset.ownProgram ? `\n${programName}` : '';
+  setText(readout, editing ? '✎ 编辑中'
+    : programScan === stoppedScan ? '■ 程序出错，线已停'
+      : calibState ? calibState : `${state} · ${sample.counts(world)}${own}`);
+  if (editing || table.hidden) return;
   for (const { group, key, cell } of cells) {
     const value = world.io[group][key];
     const shown = typeof value === 'boolean' ? (value ? '开' : '关') : typeof value === 'string' ? value || '—'
@@ -446,8 +482,8 @@ function frame(now) {
   world.marks = sample.frames && showFrames ? sample.frames(world, programScan, due / SCAN) : [];
   view.draw(world, editing ? 1 : due / SCAN);
   operator.show();
-  showNumbers();
   showCalibration();
+  showNumbers();
   // sound.js listens and makes the effects of the line
   dispatchEvent(new CustomEvent('sim3d-frame', { detail: { world, booked: programScan.booked?.().places } }));
   requestAnimationFrame(frame);

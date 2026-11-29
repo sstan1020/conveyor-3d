@@ -6,6 +6,8 @@
 //   switch: turns on and off, and stays
 //   estop : pressed it stays on (the variable is TRUE while pressed) until it is turned free
 //   lamp  : lit by the program, or following any signal of the table
+// A button, switch or stop of the program is wired "normally open" (its signal is TRUE when it is
+// operated) or "normally closed" (TRUE at rest), as the program under test expects.
 export const KINDS = {
   button: { prefix: 'S', label: '按钮' },
   switch: { prefix: 'SA', label: '开关' },
@@ -34,6 +36,7 @@ export function tidyDevices(raw) {
       name: text(d.name, `${label} ${name.slice(prefix.length)}`),
       mode: d.mode === 'direct' ? 'direct' : 'program',
       target: typeof d.target === 'string' ? d.target.slice(0, 40) : '',
+      contact: d.contact === 'nc' && d.kind !== 'lamp' ? 'nc' : 'no',
       colour: COLOURS[d.colour] ? d.colour : { button: 'green', switch: 'black', estop: 'red', lamp: 'green' }[d.kind],
     };
   });
@@ -48,6 +51,53 @@ function freeName(used, prefix) {
 export function newDevice(devices, kind) {
   const used = new Set(devices.map((d) => d.var));
   return tidyDevices([...devices, { kind, var: freeName(used, KINDS[kind].prefix) }]).at(-1);
+}
+
+// ----- the panel a program needs -----
+
+// Which kind of device a signal of a program looks like, from its name (I_, O_, Q_ in front do not
+// count). Only names that read like something on a control panel: other signals are left alone.
+const bare = (label) => label.replace(/^.*\./, '').replace(/^(i|o|q|in|out)_/i, '');
+const INPUT_KINDS = [
+  ['estop', /e[-_]?stop|emg|emergency|急停/i],
+  ['switch', /mode|auto|manual|(^|_)man($|_)|switch|(^|_)sw($|_|\d)|select|(^|_)sel($|_|\d)|bypass|maint|local|remote|enable|模式|开关|选择|自动|手动/i],
+  ['button', /start|stop|reset|ack|jog|btn|button|(^|_)pb($|_|\d)|(^|_)key($|_|\d)|clear|restart|启动|停止|复位|确认|按钮/i],
+];
+const LAMP = /lamp|light|(^|_)led($|_|\d)|beacon|horn|buzzer|siren|灯|蜂鸣/i;
+export const panelKindOfInput = (label) => INPUT_KINDS.find(([, pattern]) => pattern.test(bare(label)))?.[0] ?? null;
+export const isPanelLamp = (label) => LAMP.test(bare(label));
+const lampColour = (label) => (/alarm|fault|error|(^|_)err($|_)|stop|故障|报警|红/i.test(label) ? 'red' : /warn|blocked|full|黄/i.test(label) ? 'yellow' : 'green');
+
+// places: what the block offers (wiring.js blockPlaces); wiring: how it is joined already;
+// devices: the panel as it is. Returns the devices to add and how to join them: the signals that
+// look like panel signals and are not joined to anything yet.
+export function planPanel(places, wiring, devices) {
+  const list = [...devices];
+  const add = [];
+  const inputs = {};
+  const outputs = {};
+  const used = new Set(Object.values(wiring.outputs));
+  const make = (kind, name, more = {}) => {
+    const old = list.find((d) => d.kind === kind && d.mode === 'program' && d.name === name);
+    if (old) return old;    // made before: used again, not doubled
+    if (list.length >= MOST_DEVICES) return null;
+    const device = tidyDevices([...list, { ...newDevice(list, kind), name, ...more }]).at(-1);
+    list.push(device);
+    add.push(device);
+    return device;
+  };
+  for (const place of places.inputs) {
+    if (place.kind !== 'bool' || wiring.inputs[place.path]) continue;    // joined, or given a fixed value
+    const kind = panelKindOfInput(place.label);
+    const device = kind && make(kind, bare(place.label).slice(0, 12));
+    if (device) inputs[place.path] = device.var;
+  }
+  for (const place of places.outputs) {
+    if (place.kind !== 'bool' || used.has(place.path) || !isPanelLamp(place.label)) continue;
+    const device = make('lamp', bare(place.label).slice(0, 12), { colour: lampColour(place.label) });
+    if (device) outputs[device.var] = place.path;
+  }
+  return { add, inputs, outputs };
 }
 
 // ----- what the machine of the moment offers -----
@@ -105,7 +155,9 @@ export function createPanelState() {
           state.on = state.held || state.pulse > 0;
           state.pulse = Math.max(0, state.pulse - dt);
         }
-        if (device.kind !== 'lamp' && device.mode === 'program' && device.var in io.inputs) io.inputs[device.var] = state.on;
+        if (device.kind !== 'lamp' && device.mode === 'program' && device.var in io.inputs) {
+          io.inputs[device.var] = state.on !== (device.contact === 'nc');
+        }
       }
     },
     // after the program, before the machine: the directly working devices cut what they act on
@@ -148,7 +200,7 @@ export function addVariables(devices, io, before = []) {
   for (const device of devices) {
     if (device.mode !== 'program') continue;
     const group = device.kind === 'lamp' ? io.outputs : io.inputs;
-    group[device.var] = false;
+    group[device.var] = device.kind !== 'lamp' && device.contact === 'nc';    // at rest
     added.push(device.var);
   }
   return added;
