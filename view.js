@@ -390,7 +390,7 @@ export function createView(container, world, coveredTop = () => 0) {
         const s = box.prevS + (box.s - box.prevS) * between;
         const pose = boxPose(box.path ?? worldNow.path, s, box.size);
         const model = boxModels.get(box.id);
-        if (box.hit && !model.userData.hit) {
+        if ((box.hit || box.switched) && !model.userData.hit) {    // hit, or a switch moved under it
           model.userData.hit = true;
           if (!box.colour && box.paint === undefined) model.material = hitMaterial;    // plain cardboard turns red
           model.userData.frame = hitFrame(box.size, box.width ?? box.size);

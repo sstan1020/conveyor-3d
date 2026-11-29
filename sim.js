@@ -253,6 +253,8 @@ export function createWorld(layout = U_LINE) {
     readers,
     collisions: 0,    // boxes that came together from different belts and cut into each other
     hitPairs: new Set(),
+    switchFaults: 0,    // boxes a divert switch moved under
+    switchWas: diverts.map(() => false),    // each switch as it stood in the scan before
     stopPlate: layout.end !== 'exit',
     // lifts the box off at the pick eye
     picker: { sensorId: pickEye?.id ?? null, gripTime: 0, done: false, taken: 0 },
@@ -385,6 +387,7 @@ const manyBelts = (world) => world.branches.length > 0 || (world.diverts?.length
 
 export function stepWorld(world, dt = SCAN) {
   for (const box of world.boxes) box.prevS = box.s;    // the picture glides from prevS to s
+  checkSwitches(world);    // before the boxes move: the switches as the program has just set them
   moveBoxes(world, dt);
   if (manyBelts(world)) countHits(world);
   stepPicker(world, dt);
@@ -443,6 +446,36 @@ function countHits(world) {
       b.hit = true;
     }
   }
+}
+
+// A real diverter that moves while a box lies on its parting place hits the box or pushes it the
+// wrong way. Such a box is marked and counted. A box whose front has not got there yet is not on
+// it: it is the one the new setting is for.
+function checkSwitches(world) {
+  world.diverts.forEach((divert, k) => {
+    const on = Boolean(world.io.outputs[divert.name]);
+    if (on === world.switchWas[k]) return;
+    world.switchWas[k] = on;
+    for (const box of world.boxes) {
+      if (box.switched || !liesOnParting(world, box, k)) continue;
+      box.switched = true;    // the picture marks it like a hit one
+      world.switchFaults++;
+    }
+  });
+}
+
+// is the front of the box at or past parting place k, and its rear not past it yet?
+function liesOnParting(world, box, k) {
+  const divert = world.diverts[k];
+  let front;    // metres the front is past the parting place
+  if (box.divert === k) front = box.s - box.leftAt + box.size / 2;    // it turned off here
+  else if (box.divert !== undefined) return false;
+  else {
+    // a box from a branch that joins behind the parting place never gets there
+    if (box.branch !== undefined && world.branches[box.branch].joinS >= divert.leaveS) return false;
+    front = lineS(world, box) + box.size / 2 - divert.leaveS;
+  }
+  return front >= 0 && front < box.size;
 }
 
 // each belt turns an encoder: the signal changes every half pulse of travel

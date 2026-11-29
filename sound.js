@@ -252,7 +252,7 @@ addEventListener('sim3d-frame', (event) => {
     eyes: world.sensors.map((sensor) => world.io.inputs[sensor.id]),
     picked: world.picker?.taken ?? 0,
     out: world.delivered ?? 0,
-    hits: world.collisions ?? 0,
+    hits: (world.collisions ?? 0) + (world.switchFaults ?? 0),    // both faults sound the same
     places: booked ?? [],
   };
   if (seen && seen.world === world) {

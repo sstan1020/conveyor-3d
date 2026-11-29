@@ -19,6 +19,12 @@ import { unpackLine } from 'app/link';
 // Visitors get the samples in the menu (the merge sample first). A line from outside comes as a
 // link, ...#json={...} or ...?sample=build#line=... (compressed), and is only run.
 // ...?layout=sort is the same as ...?sample=sort.
+// what went wrong on a line made from parts: a line of its own in the status, so it is not broken up
+const faults = (w) => {
+  const list = [w.collisions ? `撞车 ${w.collisions} 次` : '', w.switchFaults ? `开关压箱 ${w.switchFaults} 次` : ''];
+  const text = list.filter(Boolean).join(' · ');
+  return text && `\n${text}`;
+};
 const SAMPLES = {
   // made from a line file (samples.js): the line as JSON and its program in SCL, which runs here
   sort: {
@@ -26,7 +32,7 @@ const SAMPLES = {
     makeLogic: () => programScanFor(compile(sampleLine('sort').program)),
     programName: '分拣演示：读目的地，红左蓝右黄直走',
     scl: false,
-    counts: (w) => `线上 ${w.boxes.length} · 分好 ${w.delivered}${w.collisions ? ` · 撞车 ${w.collisions} 次` : ''}`,
+    counts: (w) => `线上 ${w.boxes.length} · 分好 ${w.delivered}${faults(w)}`,
   },
   merge: {
     makeWorld: () => Object.assign(createMergeWorld(), COMPUTER_VIEW),
@@ -54,8 +60,7 @@ const SAMPLES = {
     step: stepWorld,
     programName: '演示：电机全开，分流轮流分',
     scl: true,
-    counts: (w) => `线上 ${w.boxes.length} · 出线 ${w.delivered + w.picker.taken}`
-      + (w.collisions ? ` · 撞车 ${w.collisions} 次` : ''),
+    counts: (w) => `线上 ${w.boxes.length} · 出线 ${w.delivered + w.picker.taken}${faults(w)}`,
     // motor n is a part of the line, after the last part a branch, after the last branch a divert
     nameOf: (key, w) => {
       const [, reader, what] = /^Rd(\d+)(?:_(Color|Id|Dest|Text))?$/.exec(key) ?? [];

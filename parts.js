@@ -77,7 +77,7 @@ const PARTS = [
   { group: '输送设备', name: '汇入支线', vars: '有自己的电机、光电、编码器',
     text: '15–90 度并进主线，撞到会记数', scene: joinScene },
   { group: '输送设备', name: '分流支线', vars: 'D1 · D1_At · D1_Count',
-    text: '15–90 度分出去，D1 开就分走（D1 牌子变橙色）',
+    text: '15–90 度分出去，D1 开就分走（D1 牌子变橙色）。箱子压着分流点时切换，算“开关压箱”故障',
     scene: divertScene },
   { group: '输送设备', name: '光电开关', vars: 'B1（可选常开、常闭）',
     text: '被挡住时光束和支架变绿',
