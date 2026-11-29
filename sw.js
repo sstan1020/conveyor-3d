@@ -7,7 +7,7 @@ const VERSION = `sim3d-v${V}`;
 const FILES = [
   './', './manifest.webmanifest',
   ...['main', 'sim', 'view', 'scl', 'wiring', 'panel', 'merge_sim', 'merge_logic', 'builder', 'build_logic',
-    'share', 'parts', 'music', 'sound', 'update', 'awake', 'install', 'operator', 'operator_core', 'link']
+    'share', 'parts', 'music', 'sound', 'update', 'awake', 'install', 'operator', 'operator_core', 'link', 'samples']
     .map((name) => `./${name}.js?v=${V}`),
   './lib/three.module.min.js', './lib/OrbitControls.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',

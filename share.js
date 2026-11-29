@@ -17,7 +17,9 @@ addEventListener('sim3d-say', (event) => say(event.detail.text, event.detail.sec
 // only the page, the chosen sample and the built line: nothing else from the address is passed on
 async function address() {
   const base = location.origin + location.pathname;
-  if (new URLSearchParams(location.search).get('sample') !== 'build') return base;
+  const sample = new URLSearchParams(location.search).get('sample');
+  if (sample === 'sort' || sample === 'accumulate') return `${base}?sample=${sample}`;
+  if (sample !== 'build') return base;
   const line = window.simLine?.();    // main.js: the line that is on the screen
   if (!line) return base;
   const { packLine } = await import('app/link');

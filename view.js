@@ -242,21 +242,38 @@ export function createView(container, world, coveredTop = () => 0) {
     camera.updateProjectionMatrix();
   }
 
-  // stand back far enough to see the whole line; direction: keep this viewing angle
-  function fit(direction) {
+  // the part of the screen the line may use: [height, width] as shares of the whole
+  function freeShare() {
     const height = container.clientHeight;
     const width = container.clientWidth;
     // on a crowded phone half the card is enough: seen from this angle the line is narrow at its far
     // end, and shrinking by the whole card would make it too small to see
     const cut = world.topStrip ?? (crowded(height) ? coveredTop() / 2 : 0);
-    const free = Math.max(0.2, (height - strip() - cut) / height);
-    const distance = fitCamera(camera, important, controls.target, free, world.tallTurn,
-      world.wideTurn, direction, (width - side()) / width, world.tallLift, world.wideLift);
-    controls.maxDistance = distance * 2.5;
+    return [Math.max(0.2, (height - strip() - cut) / height), (width - side()) / width];
+  }
+
+  // stand back far enough to see the whole line; direction: keep this viewing angle; zoom: 1 = the
+  // line just fits, less = from farther away, more = closer
+  function fit(direction, zoom) {
+    const [freeHeight, freeWidth] = freeShare();
+    const toCamera = direction ?? startDirection(camera, world);
+    const distance = fitDistance(camera, important, toCamera, freeHeight, freeWidth);
+    const share = zoom ?? (camera.aspect < 1 ? world.tallZoom : world.wideZoom) ?? 1;
+    important.getCenter(controls.target);
+    camera.position.copy(controls.target).addScaledVector(toCamera, distance / share);
+    camera.lookAt(controls.target);
+    controls.maxDistance = Math.max(distance * 2.5, (distance / share) * 1.2);
     // the point looked at stays within half the size of the line, so the line cannot be moved out of reach
     controls.cursor.copy(controls.target);
     controls.maxTargetRadius = important.getSize(new THREE.Vector3()).length() / 2;
     controls.update();
+  }
+  // the zoom of the view now, against the distance at which the line just fits at this angle
+  function zoomNow() {
+    const [freeHeight, freeWidth] = freeShare();
+    const toCamera = camera.position.clone().sub(controls.target);
+    const away = toCamera.length();
+    return fitDistance(camera, important, toCamera.divideScalar(away), freeHeight, freeWidth) / away;
   }
   window.addEventListener('resize', resize);
   resize();
@@ -270,6 +287,8 @@ export function createView(container, world, coveredTop = () => 0) {
       const degrees = (radians) => Math.round(THREE.MathUtils.radToDeg(radians)) + 0;
       return { x: degrees(euler.x), y: degrees(euler.y), z: degrees(euler.z) };
     },
+    // the zoom in percent: 100 = the whole line just fits at the angle now
+    zoom: () => Math.round(zoomNow() * 100),
     // for checking: the colours a photo eye or reader shows now, [beam, first post]
     sensorColours: () => Object.fromEntries([...beams].map(([id, { beam, posts }]) => [id, [beam.color.getHex(), posts[0].color.getHex()]])),
     // takes the picture away again (used when a scene is built anew)
@@ -297,13 +316,14 @@ export function createView(container, world, coveredTop = () => 0) {
       buildMachine();
       this.refit();
     },
-    // fits the line again, e.g. after a panel changed its size
+    // fits the line again, e.g. after a panel changed its size; a viewer's angle and zoom stay
     refit() {
       const direction = userHasMoved ? camera.position.clone().sub(controls.target).normalize() : null;
+      const zoom = userHasMoved ? zoomNow() : undefined;
       aim(container.clientWidth, container.clientHeight);
       controls.enableDamping = false;    // no leftover glide into the new picture
       controls.update();
-      fit(direction);
+      fit(direction, zoom);
       controls.enableDamping = true;
     },
     // back to the start view
@@ -354,22 +374,21 @@ export function createView(container, world, coveredTop = () => 0) {
   };
 }
 
-// Stand just far enough back that the whole line fits, on a wide PC screen and on a tall phone.
 // the start view: turn = round the line, lift = how steeply from above (the shown angle X is -lift,
-// Y is turn); each for a tall and for a wide screen
-function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = -25, direction = null, freeWidth = 1, tallLift = 44, wideLift = 36) {
+// Y is turn); each for a tall and for a wide screen. Returns the direction from the line to the eye.
+function startDirection(camera, world) {
   const tall = camera.aspect < 1;
-  const turn = THREE.MathUtils.degToRad(tall ? tallTurn : wideTurn);    // tall screen: look more along the line
-  const lift = THREE.MathUtils.degToRad(tall ? tallLift : wideLift);
-  const toCamera = direction ?? new THREE.Vector3(
-    Math.sin(turn) * Math.cos(lift),
-    Math.sin(lift),
-    Math.cos(turn) * Math.cos(lift),
-  );
+  const turn = THREE.MathUtils.degToRad((tall ? world.tallTurn : world.wideTurn) ?? (tall ? -72 : -25));    // tall screen: look more along the line
+  const lift = THREE.MathUtils.degToRad((tall ? world.tallLift : world.wideLift) ?? (tall ? 44 : 36));
+  return new THREE.Vector3(Math.sin(turn) * Math.cos(lift), Math.sin(lift), Math.cos(turn) * Math.cos(lift));
+}
+
+// How far from the middle of the area the eye must be, in this direction, so that the whole area
+// just fits, on a wide PC screen and on a tall phone.
+function fitDistance(camera, area, toCamera, freeHeight, freeWidth = 1) {
   const right = new THREE.Vector3(0, 1, 0).cross(toCamera).normalize();
   const up = toCamera.clone().cross(right);
-
-  area.getCenter(target);
+  const middle = area.getCenter(new THREE.Vector3());
   const tanUp = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const tanSide = tanUp * camera.aspect * freeWidth;
   const tanFree = tanUp * freeHeight;    // only the part above the buttons counts
@@ -379,7 +398,7 @@ function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = 
   for (const x of [area.min.x, area.max.x]) {
     for (const y of [area.min.y, area.max.y]) {
       for (const z of [area.min.z, area.max.z]) {
-        const corner = new THREE.Vector3(x, y, z).sub(target);
+        const corner = new THREE.Vector3(x, y, z).sub(middle);
         const near = corner.dot(toCamera);
         distance = Math.max(
           distance,
@@ -389,11 +408,7 @@ function fitCamera(camera, area, target, freeHeight, tallTurn = -72, wideTurn = 
       }
     }
   }
-  distance *= 1.1;    // some free edge
-
-  camera.position.copy(target).addScaledVector(toCamera, distance);
-  camera.lookAt(target);
-  return distance;
+  return distance * 1.1;    // some free edge
 }
 
 function addLights(scene) {

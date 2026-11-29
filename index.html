@@ -33,11 +33,13 @@
     .tools button.playing, .tools button.open { background: #1d2733; color: #fff; }
     button.newer { background: #e8710a !important; color: #fff !important; }    /* a newer version is waiting (steady) */
     .headLines { display: flex; flex-direction: column; min-width: 0; }
-    .angle { font-size: 11px; line-height: 1.4; color: #5d6b7d; font-variant-numeric: tabular-nums; }    /* version and view */
-    .angle b { color: #1d2733; }
-    .home { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 8px;
-            border-radius: 9px; background: #e5eaf1; color: #1d2733; font-size: 14px; font-weight: 600;
-            text-decoration: none; white-space: nowrap; touch-action: manipulation; }
+    .angle { font-size: 11px; line-height: 1.4; color: #5d6b7d; font-variant-numeric: tabular-nums; }    /* the view */
+    .version { margin: 8px 0 2px; font-size: 13px; text-align: center; color: #5d6b7d; }    /* at the foot of the menu */
+    .samples { display: flex; gap: 6px; }
+    .samples a { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 4px;
+                 border-radius: 9px; background: #e5eaf1; color: #1d2733; font-size: 14px; font-weight: 600;
+                 text-decoration: none; white-space: nowrap; touch-action: manipulation; }
+    .samples a[aria-current] { background: #1d2733; color: #fff; }
     .hint { font-size: 12px; line-height: 1.5; color: #5d6b7d; }
     .bar { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
            display: flex; gap: 8px; padding: 8px; white-space: nowrap; width: max-content;
@@ -187,12 +189,13 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=27", "app/view": "./view.js?v=27",
-                   "app/scl": "./scl.js?v=27", "app/wiring": "./wiring.js?v=27", "app/panel": "./panel.js?v=27",
-                   "app/merge-sim": "./merge_sim.js?v=27", "app/merge-logic": "./merge_logic.js?v=27",
-                   "app/builder": "./builder.js?v=27", "app/build-logic": "./build_logic.js?v=27",
-                   "app/music": "./music.js?v=27", "app/operator": "./operator.js?v=27",
-                   "app/operator-core": "./operator_core.js?v=27", "app/link": "./link.js?v=27" } }
+    { "imports": { "app/sim": "./sim.js?v=28", "app/view": "./view.js?v=28",
+                   "app/scl": "./scl.js?v=28", "app/wiring": "./wiring.js?v=28", "app/panel": "./panel.js?v=28",
+                   "app/merge-sim": "./merge_sim.js?v=28", "app/merge-logic": "./merge_logic.js?v=28",
+                   "app/builder": "./builder.js?v=28", "app/build-logic": "./build_logic.js?v=28",
+                   "app/music": "./music.js?v=28", "app/operator": "./operator.js?v=28",
+                   "app/operator-core": "./operator_core.js?v=28", "app/link": "./link.js?v=28",
+                   "app/samples": "./samples.js?v=28" } }
   </script>
 </head>
 <body>
@@ -200,11 +203,14 @@
   <div class="card">
     <div class="cardHead">
       <button id="menuButton" aria-expanded="false" aria-controls="menu">☰ 菜单</button>
-      <span class="headLines"><span id="readout">加载中…</span><span class="angle"><b>版本 27</b> · <span id="angle"></span></span></span>
+      <span class="headLines"><span id="readout">加载中…</span><span class="angle" id="angle"></span></span>
     </div>
     <div id="menu" class="menu" hidden>
-      <a id="home" class="home" href="./" hidden>← 回到支线汇流</a>    <!-- on a shared test line -->
-
+      <nav class="samples" aria-label="示例">
+        <a href="./" data-sample="merge">支线汇流</a>
+        <a href="./?sample=sort" data-sample="sort">分拣分流</a>
+        <a href="./?sample=accumulate" data-sample="accumulate">积累输送</a>
+      </nav>
       <div class="tools">
         <button id="openOperator">操作台</button>
         <button id="openParts">组件库</button>
@@ -213,6 +219,7 @@
         <button id="refresh">刷新</button>
         <button id="calibrate" hidden>校准</button>
       </div>
+      <div class="version">版本 28</div>
     </div>
   </div>
   <div id="table" class="table" hidden></div>
@@ -253,14 +260,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请双击 start.cmd 打开';
   </script>
-  <script type="module" src="./main.js?v=27"></script>
+  <script type="module" src="./main.js?v=28"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=27"></script>
-  <script type="module" src="./update.js?v=27"></script>
-  <script type="module" src="./parts.js?v=27"></script>
-  <script type="module" src="./sound.js?v=27"></script>
-  <script type="module" src="./awake.js?v=27"></script>
-  <script type="module" src="./install.js?v=27"></script>
+  <script type="module" src="./share.js?v=28"></script>
+  <script type="module" src="./update.js?v=28"></script>
+  <script type="module" src="./parts.js?v=28"></script>
+  <script type="module" src="./sound.js?v=28"></script>
+  <script type="module" src="./awake.js?v=28"></script>
+  <script type="module" src="./install.js?v=28"></script>
 </body>
 </html>

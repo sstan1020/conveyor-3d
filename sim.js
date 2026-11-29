@@ -44,13 +44,14 @@ const RAIL_TURN = [1, 2, 3, 4, 5, 6];
 const railOf = (spec, index) => BOX_COLOURS[spec.colour] || RAIL_TURN[index % RAIL_TURN.length];
 
 // What one supply puts on its boxes. colour: one of BOX_COLOURS, 'cycle' (red, blue, green,
-// yellow in turn) or 'random'. dest and text: lists used in turn.
+// yellow in turn), 'random', or a list of colours used in turn. dest and text: lists used in turn.
 const marking = (spec) => ({ colour: spec?.colour ?? 'plain', dest: spec?.dest ?? [], text: spec?.text ?? [], made: 0 });
 
 function mark(world, box, supply) {
   const turn = supply.made++;
-  const colour = supply.colour === 'cycle' ? (turn % 4) + 1
-    : supply.colour === 'random' ? 1 + Math.floor(world.random() * 4) : BOX_COLOURS[supply.colour] ?? 0;
+  const name = Array.isArray(supply.colour) ? supply.colour[turn % supply.colour.length] : supply.colour;
+  const colour = name === 'cycle' ? (turn % 4) + 1
+    : name === 'random' ? 1 + Math.floor(world.random() * 4) : BOX_COLOURS[name] ?? 0;
   if (colour) box.colour = colour;
   if (supply.dest.length) box.dest = supply.dest[turn % supply.dest.length];
   if (supply.text.length) box.text = supply.text[turn % supply.text.length];
@@ -256,7 +257,8 @@ export function createWorld(layout = U_LINE) {
     // lifts the box off at the pick eye
     picker: { sensorId: pickEye?.id ?? null, gripTime: 0, done: false, taken: 0 },
     // supplies the line: a batch of boxes, then a rest
-    feeder: { every: supply.every, perBatch: supply.perBatch, pause: supply.pause, timeLeft: 0, inBatch: 0, marking: marking(supply) },
+    // gap: free room a new box needs to the one ahead (0: it may be put down touching it)
+    feeder: { every: supply.every, perBatch: supply.perBatch, pause: supply.pause, gap: supply.gap ?? 0, timeLeft: 0, inBatch: 0, marking: marking(supply) },
     random: randomNumbers(),    // for a random box colour; the same line gives the same boxes
     beltTravel: motors.map(() => 0),    // micrometres each belt has run, for the encoders (whole numbers: no drift)
     delivered: 0,    // boxes that left at an open end
@@ -631,7 +633,7 @@ function stepFeeder(world, dt) {
   const s = BOX_SIZE / 2;
   const box = { id: world.nextBoxId, s, prevS: s, size: BOX_SIZE };
   const noRoom = world.boxes.some((other) => onLine(world, other) && lineS(world, other) < 2
-    && touchingPlace(world.path, box, other, wayOf(world, other), lineS(world, other)) < s - 1e-9);
+    && touchingPlace(world.path, box, other, wayOf(world, other), lineS(world, other)) < s + feeder.gap - 1e-9);
   if (noRoom || spaceTaken(world, world.path, box)) return;    // wait until the last box has moved on
 
   mark(world, box, feeder.marking);

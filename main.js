@@ -8,14 +8,31 @@ import { stoppedScan } from 'app/wiring';
 import { createSclPanel } from 'app/panel';
 import { createBuilder } from 'app/builder';
 import { createBuildLogic } from 'app/build-logic';
+import { SORT_LAYOUT, createSortLogic, ACCUMULATE_LAYOUT, createAccumulateLogic } from 'app/samples';
 import { createOperator } from 'app/operator';
 import { planPanel, KINDS } from 'app/operator-core';
 import { unpackLine } from 'app/link';
 
-// The two pages. Each has its own machine, its own demo logic and its own variable names.
-// Visitors get the merge sample. A test line comes as a link, ...?sample=build#line=..., and is only
-// run. ...?sample=build alone is the line editor: inside use only, no button or menu leads to it.
+// The pages. Each has its own machine, its own demo logic and its own variable names.
+// Visitors get the samples in the menu (the merge sample first). A test line comes as a link,
+// ...?sample=build#line=..., and is only run. ...?sample=build alone is the line editor: inside use
+// only, no button or menu leads to it.
 const SAMPLES = {
+  // made from lists of parts, like test lines, each with its own control (samples.js)
+  sort: {
+    makeWorld: () => builtWorld(SORT_LAYOUT),
+    makeLogic: createSortLogic,
+    programName: '分拣演示：读目的地，红左蓝右黄直走',
+    scl: false,
+    counts: (w) => `线上 ${w.boxes.length} · 分好 ${w.delivered}${w.collisions ? ` · 撞车 ${w.collisions} 次` : ''}`,
+  },
+  accumulate: {
+    makeWorld: () => builtWorld(ACCUMULATE_LAYOUT),
+    makeLogic: createAccumulateLogic,
+    programName: '积累演示：下一段空了才放行',
+    scl: false,
+    counts: (w) => `线上 ${w.boxes.length} · 取走 ${w.picker.taken}`,
+  },
   merge: {
     makeWorld: createMergeWorld,
     step: stepMergeWorld,
@@ -67,8 +84,9 @@ const linked = asked === 'build' && location.hash.startsWith('#line=') ? locatio
 const shared = linked === null ? null : await unpackLine(linked);
 const broken = linked !== null && !shared;    // a link that cannot be read opens the start page
 if (broken) history.replaceState(null, '', './');
-const sampleName = asked === 'build' && !broken ? 'build' : 'merge';
+const sampleName = asked === 'build' && !broken ? 'build' : asked === 'sort' || asked === 'accumulate' ? asked : 'merge';
 const sample = SAMPLES[sampleName];
+for (const name of ['sort', 'accumulate']) Object.assign(SAMPLES[name], { step: stepWorld, nameOf: SAMPLES.build.nameOf });
 
 const say = (text, seconds = 5) => dispatchEvent(new CustomEvent('sim3d-say', { detail: { text, seconds } }));
 window.addEventListener('hashchange', () => location.reload());    // another link opened in this tab
@@ -146,7 +164,9 @@ if (builder) window.simLine = () => ({ layout: builder.layout(), panel: operator
 // ----- which sample -----
 // set up before the 3D picture, which needs the final height of the card
 
-document.getElementById('home').hidden = !builder;
+for (const link of document.querySelectorAll('.samples a')) {
+  if (link.dataset.sample === sampleName) link.setAttribute('aria-current', 'page');
+}
 document.getElementById('toggleScl').hidden = !sample.scl;
 const cellsButton = document.getElementById('toggleCells');    // shows or hides the frames
 cellsButton.hidden = !sample.frames;
@@ -466,7 +486,8 @@ const angleChip = document.getElementById('angle');
 
 function showNumbers() {
   const angle = view.angles();
-  setText(angleChip, `视角 X ${angle.x}° · Y ${angle.y}° · Z ${angle.z}°`);
+  // tilt and turn, as the user writes them (the third angle, the lean, is always 0: not shown)
+  setText(angleChip, `视角 ${angle.x}/${angle.y} · 缩放 ${view.zoom()}%`);
   // one line at the top left; a loaded SCL block is named under it
   const state = world.io.outputs.Lamp_Run ? '● 运行中' : '■ 已停止';
   const own = document.body.dataset.ownProgram ? `\n${programName}` : '';
