@@ -4,3 +4,5 @@ desktop/
 lab/
 # the connector runs on this PC only
 connector/
+# the owner's plan: for this PC only
+PLAN.md

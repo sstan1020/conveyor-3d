@@ -14,6 +14,7 @@ const TYPES = {
   '.scl': 'text/plain; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
+  '.mp3': 'audio/mpeg',
 };
 
 // --open shows the start page, --open some/page.html shows that page
@@ -31,7 +32,20 @@ const server = http.createServer((request, response) => {
 
   fs.readFile(file, (error, data) => {
     if (error) return notFound();
-    response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    const head = { 'Content-Type': type, 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+    // a browser asks for a part of a music file when it goes to a place in the song
+    const part = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? '');
+    if (part && (part[1] || part[2])) {
+      const from = part[1] ? Number(part[1]) : Math.max(0, data.length - Number(part[2]));
+      const to = part[1] && part[2] ? Math.min(Number(part[2]), data.length - 1) : data.length - 1;
+      if (from > to) {
+        response.writeHead(416, { 'Content-Range': `bytes */${data.length}` });
+        return response.end();
+      }
+      response.writeHead(206, { ...head, 'Content-Range': `bytes ${from}-${to}/${data.length}`, 'Content-Length': to - from + 1 });
+      return response.end(data.subarray(from, to + 1));
+    }
+    response.writeHead(200, head);
     response.end(data);
   });
 });

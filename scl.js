@@ -1275,6 +1275,11 @@ class Machine {
     for (const d of program.decls) {
       const arg = given.get(d.key);
       if (d.section === 'VAR_IN_OUT') {
+        // as in TIA, a Variant may be given NULL: the block then sees nothing connected
+        if (arg?.e.k === 'null' && d.type.name?.toLowerCase() === 'variant') {
+          block.set(d.key, null);
+          continue;
+        }
         if (!arg || arg.e.k !== 'var') throw new SclError(`${program.name}: the IN_OUT ${d.name} needs a variable`, s.line);
         block.set(d.key, this.read(arg.e));
         handed.push([d.key, arg.e]);

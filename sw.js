@@ -38,6 +38,8 @@ self.addEventListener('fetch', (event) => {
   // only this app's own files; the lab pages of the PC stay outside
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith(mine) || url.pathname.startsWith(`${mine}lab/`)) return;
+  // music files go straight to the browser: it asks for parts of them, and they are too big to keep
+  if (url.pathname.startsWith(`${mine}music/`)) return;
   // update.js asks what is published now: that question goes straight to the server and is not stored
   if (url.searchParams.has('check')) return;
 

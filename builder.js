@@ -33,6 +33,11 @@ export function eyePlace(length, angle) {
   const a = (angle * Math.PI) / 180;
   return Math.max(0, Math.floor((length - (1.0 - JOIN_RADIUS * (1 - Math.cos(a))) / Math.sin(a)) * 100) / 100);
 }
+// the free room a supply leaves behind the box before (metres); not kept while it is 0
+const gapOf = (raw) => {
+  const gap = number(raw?.gap, 0, 0, 1);
+  return gap > 0 ? { gap } : {};
+};
 // what a supply puts on its boxes: a colour, and lists of destinations and texts used in turn
 export function markingOf(raw) {
   const split = (value, between) => (Array.isArray(value) ? value : String(value ?? '').split(between));
@@ -98,6 +103,7 @@ export function tidy(raw) {
         length,
         speed: number(branch.speed, 0.5, 0.05, 2),
         every: number(branch.every, 5, 1, 60),
+        ...gapOf(branch),
         eyes: own,
         readers: ownReaders,
         ...markingOf(branch),
@@ -132,7 +138,7 @@ export function tidy(raw) {
     });
   const end = ['exit', 'stop', 'pick'].includes(raw?.end) ? raw.end : 'stop';
   const every = number(raw?.supply?.every, 3, 1, 60);
-  return { parts, eyes, readers, branches, diverts, end, supply: { every, perBatch: Infinity, pause: 0, ...markingOf(raw?.supply) } };
+  return { parts, eyes, readers, branches, diverts, end, supply: { every, perBatch: Infinity, pause: 0, ...gapOf(raw?.supply), ...markingOf(raw?.supply) } };
 }
 
 // Do parts lie over each other? Two places far apart along the line but close on the floor.

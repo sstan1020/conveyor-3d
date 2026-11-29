@@ -189,7 +189,7 @@ export function createWorld(layout = U_LINE) {
       id, path: route.path, joinAt: route.joinAt, joinS,
       offset: joinS - route.joinAt,    // place on its own way + offset = place on the line
       handOver: reaches(route, join, spec.side, 0, BELT_HALF).s,    // its middle is over the line belt from here
-      feeder: { every: spec.every ?? 5, timeLeft: 0.7 * (k + 1), marking: marking(spec) },
+      feeder: { every: spec.every ?? 5, gap: spec.gap ?? 0, timeLeft: 0.7 * (k + 1), marking: marking(spec) },
     };
   });
   // diverts: their motors, eyes and readers get the numbers after those of the branches
@@ -656,7 +656,7 @@ function stepBranchFeeder(world, branch, dt) {
   const index = world.branches.indexOf(branch);
   const s = BOX_SIZE / 2;
   const box = { id: world.nextBoxId, s, prevS: s, size: BOX_SIZE, path: branch.path, branch: index };
-  if (world.boxes.some((other) => other.branch === index && other.s < 2 && touchingPlace(branch.path, box, other) < s - 1e-9)) return;
+  if (world.boxes.some((other) => other.branch === index && other.s < 2 + feeder.gap && touchingPlace(branch.path, box, other) < s + feeder.gap - 1e-9)) return;
   if (spaceTaken(world, branch.path, box)) return;
   mark(world, box, feeder.marking);
   world.boxes.push(box);

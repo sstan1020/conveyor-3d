@@ -115,7 +115,7 @@ export function createSclScan(program, wiring, demoScan) {
   const taken = new Set(drives.map((drive) => drive.machineName));
 
   let guarded = null;
-  return function scan(inputs, outputs, dt) {
+  const run = function scan(inputs, outputs, dt) {
     // 1. fill the block inputs; the machine outputs still hold the last scan, like a process image
     for (const { place, target, key, source } of feeds) {
       if (source.from === undefined) {
@@ -144,6 +144,12 @@ export function createSclScan(program, wiring, demoScan) {
     }
     demoScan(inputs, guarded.proxy, dt);
   };
+  // what a block output holds now, also one that drives nothing (for the connector)
+  run.read = (path) => {
+    const keys = path.split('.');
+    return holder(instance, keys).get(keys.at(-1));
+  };
+  return run;
 }
 
 // after a program error the line is stopped, like a PLC in STOP

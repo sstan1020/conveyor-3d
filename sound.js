@@ -1,7 +1,7 @@
-// Music and sound effects: the player, the effects, the 音乐 panel, and keeping the choice.
-// A browser plays sound only after a first tap, so a kept "on" starts with that tap.
-// Nothing plays while the page is in the background.
-import { TRACKS, GROUPS, scheduleBar, barSeconds, noise } from 'app/music';
+// Music and sound effects: the player for the music files, the effects made in the browser, the
+// 音乐 panel, and keeping the choice. A browser plays sound only after a first tap, so a kept "on"
+// starts with that tap. Nothing plays while the page is in the background.
+import { TRACKS, GROUPS } from 'app/music';
 
 const KEY = 'sim3d-sound';
 const MODES = [['shuffle', '随机播放'], ['one', '单曲循环'], ['order', '按顺序循环']];
@@ -13,77 +13,87 @@ const state = {
   musicVolume: Number.isFinite(saved.musicVolume) ? saved.musicVolume : 0.6,
   sfxVolume: Number.isFinite(saved.sfxVolume) ? saved.sfxVolume : 0.7,
   mode: MODES.some(([m]) => m === saved.mode) ? saved.mode : 'shuffle',
-  group: GROUPS.includes(saved.group) ? saved.group : ALL,    // which songs are played
-  track: TRACKS.some((t) => t.id === saved.track) ? saved.track : TRACKS[0].id,    // the last one played
-  bar: Number.isInteger(saved.bar) && saved.bar >= 0 ? saved.bar : 0,              // and where it was
+  group: TRACKS.some((t) => t.group === saved.group) ? saved.group : ALL,    // which songs are played
+  track: TRACKS.some((t) => t.id === saved.track) ? saved.track : TRACKS[0]?.id ?? null,    // the last one played
+  at: Number.isFinite(saved.at) && saved.at >= 0 ? saved.at : 0,                         // and where it was, seconds
 };
-if (!pool().some((t) => t.id === state.track)) [state.track, state.bar] = [pool()[0].id, 0];
+if (TRACKS.length && !pool().some((t) => t.id === state.track)) [state.track, state.at] = [pool()[0].id, 0];
 
 // the songs of the chosen group
 function pool() {
   return state.group === ALL ? TRACKS : TRACKS.filter((t) => t.group === state.group);
 }
+
 function keep() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* private window: not kept */ }
 }
 
-let context = null;
-let musicOut = null;    // volume of all music
-let sfxOut = null;      // volume of all effects
-let songOut = null;     // the song playing now, so it can be faded out alone
-let nextBar = 0;        // number of the next bar to put in
-let nextTime = 0;       // and when it starts
-const history = [];     // songs heard, for "previous"
-const counts = {};      // how often each effect played (for checking)
-
 const current = () => TRACKS.find((t) => t.id === state.track);
 
-function start() {
-  if (!context) {
-    const Audio = window.AudioContext ?? window.webkitAudioContext;
-    if (!Audio) return false;
-    context = new Audio();
-    const limiter = context.createDynamicsCompressor();    // never too loud, also with many sounds at once
-    limiter.threshold.value = -10;
-    limiter.connect(context.destination);
-    musicOut = context.createGain();
-    sfxOut = context.createGain();
-    musicOut.connect(limiter);
-    sfxOut.connect(limiter);
+// ----- the music player -----
+
+const history = [];    // songs heard, for "previous"
+let player = null;     // the one audio element
+let loaded = null;     // the id of the song it holds
+let failed = 0;        // songs in a row that could not be played
+let seekTo = 0;        // where to go on in the song just put in, seconds
+
+// on iPhone a page cannot set the volume of a recording (only the phone's volume keys can)
+const volumeWorks = (() => {
+  try {
+    const probe = new Audio();
+    probe.volume = 0.5;
+    return Math.abs(probe.volume - 0.5) < 0.01;
+  } catch { return false; }
+})();
+
+function thePlayer() {
+  if (player) return player;
+  player = new Audio();
+  player.preload = 'auto';
+  player.addEventListener('loadedmetadata', () => {
+    if (seekTo > 1 && seekTo < player.duration - 2) player.currentTime = seekTo;
+    seekTo = 0;
+  });
+  player.addEventListener('ended', () => { if (state.mode !== 'one') next(); });
+  player.addEventListener('playing', () => { failed = 0; });
+  player.addEventListener('timeupdate', () => {
+    if (Math.abs(player.currentTime - state.at) < 3) return;
+    state.at = player.currentTime;
+    keep();
+  });
+  player.addEventListener('error', () => {    // a song that cannot be played: the next one, but not for ever
+    if (!state.musicOn || ++failed > 2 || pool().length < 2) return;
+    next();
+  });
+  return player;
+}
+
+// puts the chosen song into the player and, if music is on and the page in front, plays it
+function sing() {
+  const song = current();
+  if (!song || !state.musicOn || document.visibilityState !== 'visible') return;
+  const out = thePlayer();
+  if (loaded !== song.id || out.error) {    // (after an error: try to load it again)
+    loaded = song.id;
+    seekTo = state.at;
+    out.src = song.file;
   }
-  setVolumes();
-  if (context.state === 'suspended' && document.visibilityState === 'visible') context.resume();
-  return true;
+  out.loop = state.mode === 'one';
+  out.volume = state.musicVolume;
+  out.play().catch(() => { /* not allowed before a tap: wake() tries again */ });
 }
 
-function setVolumes() {
-  if (!context) return;
-  musicOut.gain.value = state.musicOn ? state.musicVolume : 0;
-  sfxOut.gain.value = state.sfxOn ? state.sfxVolume : 0;
+function stopMusic() {
+  player?.pause();
 }
 
-// ----- the player -----
-
-function newSongOut() {
-  if (songOut) {
-    const old = songOut;
-    old.gain.setValueAtTime(old.gain.value, context.currentTime);
-    old.gain.linearRampToValueAtTime(0, context.currentTime + 0.25);
-    setTimeout(() => old.disconnect(), 400);
-  }
-  songOut = context.createGain();
-  songOut.connect(musicOut);
-}
-
-function play(id, bar = 0) {
+function play(id) {
   state.track = id;
-  state.bar = bar;
-  nextBar = bar;
-  if (context) {
-    newSongOut();
-    nextTime = context.currentTime + 0.15;
-  }
+  state.at = 0;
+  loaded = null;
   keep();
+  sing();
   drawPanel();
 }
 
@@ -94,23 +104,25 @@ function beside(step) {
 }
 
 function following() {
-  if (state.mode === 'one') return state.track;
-  if (state.mode === 'order') return beside(1);
+  if (state.mode === 'order' || state.mode === 'one') return beside(1);
   // shuffle: any song of the group but one of the last few
   const songs = pool();
-  const recent = new Set([state.track, ...history.slice(-Math.min(6, songs.length - 2))]);
+  if (songs.length < 2) return songs[0].id;
+  const keepOut = Math.min(6, songs.length - 2);    // none in a group of two (and slice(-0) would be all)
+  const recent = new Set([state.track, ...(keepOut > 0 ? history.slice(-keepOut) : [])]);
   const others = songs.filter((t) => !recent.has(t.id));
   return others[Math.floor(Math.random() * others.length)].id;
 }
 
 function next() {
+  if (!TRACKS.length) return;
   history.push(state.track);
   if (history.length > 40) history.shift();
   play(following());
 }
 
 function previous() {
-  play(history.pop() ?? beside(-1));
+  if (TRACKS.length) play(history.pop() ?? beside(-1));
 }
 
 // another group: the song playing stays if it belongs to it, else one of the group starts
@@ -125,39 +137,47 @@ function choose(group) {
   }
 }
 
-// puts the coming bars in a little ahead of time
-function feed() {
-  if (!context || !state.musicOn || context.state !== 'running') return;
-  if (!songOut) { newSongOut(); nextBar = state.bar; nextTime = context.currentTime + 0.1; }
-  if (nextTime < context.currentTime) nextTime = context.currentTime + 0.1;    // after a pause
-  while (nextTime < context.currentTime + 0.7) {
-    if (nextBar >= current().bars) {
-      history.push(state.track);
-      state.track = following();
-      nextBar = 0;
-      newSongOut();
-      drawPanel();
-    }
-    const track = current();
-    scheduleBar(context, songOut, track, nextBar, nextTime);
-    state.bar = nextBar;
-    nextTime += barSeconds(track);
-    nextBar++;
-    keep();
-  }
-}
-setInterval(feed, 150);
-
-function stopMusic() {
-  if (!songOut) return;
-  const old = songOut;
-  songOut = null;
-  old.gain.setValueAtTime(old.gain.value, context.currentTime);
-  old.gain.linearRampToValueAtTime(0, context.currentTime + 0.25);
-  setTimeout(() => old.disconnect(), 400);
-}
-
 // ----- effects -----
+
+let context = null;
+let sfxOut = null;    // volume of all effects
+const counts = {};    // how often each effect played (for checking)
+
+function startEffects() {
+  if (!context) {
+    const Sound = window.AudioContext ?? window.webkitAudioContext;
+    if (!Sound) return false;
+    context = new Sound();
+    const limiter = context.createDynamicsCompressor();    // never too loud, also with many sounds at once
+    limiter.threshold.value = -10;
+    limiter.connect(context.destination);
+    sfxOut = context.createGain();
+    sfxOut.connect(limiter);
+  }
+  sfxOut.gain.value = state.sfxOn ? state.sfxVolume : 0;
+  if (context.state !== 'running' && document.visibilityState === 'visible') context.resume();
+  return true;
+}
+
+function setVolumes() {
+  if (sfxOut) sfxOut.gain.value = state.sfxOn ? state.sfxVolume : 0;
+  if (player) player.volume = state.musicVolume;
+}
+
+const noises = new WeakMap();    // one second of noise for each sound system
+function noise(c) {
+  if (!noises.has(c)) {
+    const buffer = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    const data = buffer.getChannelData(0);
+    let seed = 7;
+    for (let i = 0; i < data.length; i++) {
+      seed = (seed * 48271) % 2147483647;
+      data[i] = seed / 1073741823 - 1;
+    }
+    noises.set(c, buffer);
+  }
+  return noises.get(c);
+}
 
 function blip(time, type, from, to, length, loud) {
   const gain = context.createGain();
@@ -270,21 +290,23 @@ addEventListener('sim3d-warn', () => effect('warn'));
 
 // ----- starting, background, panel -----
 
-// a kept "on" waits for the first tap or key
-function firstTap() {
-  if (state.musicOn || state.sfxOn) start();
-  if (context) {
-    removeEventListener('pointerdown', firstTap, true);
-    removeEventListener('keydown', firstTap, true);
-  }
+// A browser lets sound start only from a tap or a key. On a phone a tap counts when the finger
+// leaves the screen, so both ends of a tap are watched. They stay watched: sound that the phone
+// stopped itself (a call, another app) comes back with the next tap.
+function wake() {
+  if (state.sfxOn && context?.state !== 'running') startEffects();
+  if (state.musicOn && (!player || player.paused || player.error)) sing();    // (a failed song does not count as paused)
 }
-addEventListener('pointerdown', firstTap, true);
-addEventListener('keydown', firstTap, true);
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, wake, true);
 
 document.addEventListener('visibilitychange', () => {
-  if (!context) return;
-  if (document.visibilityState !== 'visible') context.suspend();
-  else if (state.musicOn || state.sfxOn) context.resume();
+  if (document.visibilityState !== 'visible') {
+    stopMusic();
+    context?.suspend();
+  } else {
+    if (state.sfxOn) context?.resume();
+    if (state.musicOn && player) sing();
+  }
 });
 
 const panel = document.getElementById('musicPanel');
@@ -319,29 +341,38 @@ function slider(label, value, onInput) {
 function toggle(which) {
   state[which] = !state[which];
   keep();
-  if (state.musicOn || state.sfxOn) start();
-  setVolumes();
-  if (which === 'musicOn' && !state.musicOn) stopMusic();
-  if (which === 'sfxOn' && state.sfxOn) effect('open');
+  if (which === 'musicOn') {
+    if (state.musicOn) sing();
+    else stopMusic();
+  } else {
+    if (state.sfxOn) startEffects();
+    setVolumes();
+    if (state.sfxOn) effect('open');
+  }
   drawPanel();
 }
 
 function drawPanel() {
-  openButton.classList.toggle('playing', state.musicOn || state.sfxOn);
+  openButton.classList.toggle('playing', (state.musicOn && TRACKS.length > 0) || state.sfxOn);
   if (panel.hidden) return;
   const scroll = panel.scrollTop;
   panel.textContent = '';
   const switches = element('div', undefined, 'switches');
-  switches.append(
-    button(state.musicOn ? '音乐：开' : '音乐：关', () => toggle('musicOn'), state.musicOn),
-    button(state.sfxOn ? '音效：开' : '音效：关', () => toggle('sfxOn'), state.sfxOn),
-  );
-  panel.append(switches,
-    slider('音乐音量', state.musicVolume, (v) => { state.musicVolume = v; }),
-    slider('音效音量', state.sfxVolume, (v) => { state.sfxVolume = v; }));
+  if (TRACKS.length) switches.append(button(state.musicOn ? '音乐：开' : '音乐：关', () => toggle('musicOn'), state.musicOn));
+  switches.append(button(state.sfxOn ? '音效：开' : '音效：关', () => toggle('sfxOn'), state.sfxOn));
+  panel.append(switches);
+  if (TRACKS.length && volumeWorks) panel.append(slider('音乐音量', state.musicVolume, (v) => { state.musicVolume = v; }));
+  panel.append(slider('音效音量', state.sfxVolume, (v) => { state.sfxVolume = v; }));
+  if (TRACKS.length && !volumeWorks) panel.append(element('div', '音乐的音量请用手机的音量键调', 'note'));
+  if (!TRACKS.length) {
+    panel.append(element('div', '背景音乐正在换成现成的曲子，加好后在这里选', 'note'));
+    return;
+  }
 
   const groups = element('div', undefined, 'switches');
-  for (const group of [ALL, ...GROUPS]) groups.append(button(group, () => choose(group), group === state.group));
+  for (const group of [ALL, ...GROUPS]) {
+    if (group === ALL || TRACKS.some((t) => t.group === group)) groups.append(button(group, () => choose(group), group === state.group));
+  }
   panel.append(groups);
 
   const songs = pool();
@@ -356,7 +387,7 @@ function drawPanel() {
     mode.append(option);
   }
   mode.value = state.mode;
-  mode.addEventListener('change', () => { state.mode = mode.value; keep(); });
+  mode.addEventListener('change', () => { state.mode = mode.value; if (player) player.loop = state.mode === 'one'; keep(); });
   move.append(button('上一首', previous), button('下一首', next), mode);
   panel.append(move);
 
@@ -367,15 +398,16 @@ function drawPanel() {
     const list = element('div', undefined, 'songs');
     for (const track of mine) {
       const one = button(track.name, () => {
-        if (!state.musicOn) { state.musicOn = true; start(); setVolumes(); }
+        state.musicOn = true;
         history.push(state.track);
         play(track.id);
       }, track.id === state.track);
-      one.append(element('small', track.style));
+      one.append(element('small', track.by));
       list.append(one);
     }
     panel.append(list);
   }
+  panel.append(element('div', '音乐来自 Pixabay', 'note'));
   panel.scrollTop = scroll;
 }
 
@@ -387,7 +419,10 @@ window.simSound = {
   state,
   counts,
   context: () => context?.state ?? 'none',
-  songPlaying: () => Boolean(songOut) && state.musicOn,
+  songPlaying: () => Boolean(player) && !player.paused && !player.error,
+  position: () => player?.currentTime ?? 0,
+  volume: () => player?.volume ?? null,
+  pauseAll: () => player?.pause(),    // as a phone does by itself, for a call
   effects: Object.keys(EFFECTS),
   renderEffect(name, offline) {
     const before = [context, sfxOut];
