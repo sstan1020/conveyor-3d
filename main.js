@@ -72,6 +72,9 @@ const sample = SAMPLES[sampleName];
 
 const say = (text, seconds = 5) => dispatchEvent(new CustomEvent('sim3d-say', { detail: { text, seconds } }));
 window.addEventListener('hashchange', () => location.reload());    // another link opened in this tab
+// the start view the user chose, the same on a phone and a computer (shown as X -46, Y 55, Z 0)
+const START_VIEW = { wideTurn: 55, wideLift: 46, tallTurn: 55, tallLift: 46 };
+const builtWorld = (layout) => Object.assign(createWorld(layout), START_VIEW);
 
 const builderPanel = document.getElementById('builder');
 let editing = sampleName === 'build';    // building: the picture stands still
@@ -83,7 +86,7 @@ const builder = sampleName === 'build'
     shared: shared?.layout,
   })
   : null;
-let world = builder ? createWorld(builder.layout()) : sample.makeWorld();
+let world = builder ? builtWorld(builder.layout()) : sample.makeWorld();
 // the program that runs without an SCL block; the one for a built line goes with its list of parts
 function makeDemo() {
   if (!builder) return sample.makeLogic();
@@ -251,7 +254,7 @@ if (sample.scl) {
 // download. So a run is the same every time, and the same as the one the connector reports.
 function emptyLine() {
   if (!builder || editing) return;
-  world = createWorld(builder.layout());
+  world = builtWorld(builder.layout());
   window.simWorld = world;
   due = 0;
   operator.attach(world);
@@ -387,7 +390,7 @@ if (builder) {
   // the list of parts changed (or editing starts again): show the new machine, standing still
   afterEdit = (layout, selected) => {
     editing = true;
-    const next = createWorld(layout);
+    const next = builtWorld(layout);
     next.selected = `M${selected + 1}`;
     use(next);
     // the panel gets its new size after this returns
@@ -406,7 +409,7 @@ if (builder) {
   document.getElementById('editBuild').addEventListener('click', () => builder.show());
   document.getElementById('runBuild').addEventListener('click', () => {
     editing = false;
-    const next = createWorld(builder.layout());
+    const next = builtWorld(builder.layout());
     due = 0;
     use(next);
     // a loaded SCL block starts again on the new line; without one the demo logic runs it
