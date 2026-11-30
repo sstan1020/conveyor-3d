@@ -1,11 +1,18 @@
 // Music and sound effects: the player for the music files, the effects made in the browser, the
 // 音乐 panel, and keeping the choice. A browser plays sound only after a first tap, so a kept "on"
 // starts with that tap. Nothing plays while the page is in the background.
-import { TRACKS, GROUPS } from 'app/music';
+import { TRACKS } from 'app/music';
 
-const KEY = 'sim3d-sound';
+const KEY = 'sim3d-sound-2';
+// version 33 starts the music anew: of what an earlier version kept, only the sound effects stay
+try {
+  const old = JSON.parse(localStorage.getItem('sim3d-sound'));
+  if (old && localStorage.getItem(KEY) === null) {
+    localStorage.setItem(KEY, JSON.stringify({ sfxOn: old.sfxOn === true, sfxVolume: old.sfxVolume }));
+  }
+  localStorage.removeItem('sim3d-sound');
+} catch { /* private window: nothing was kept */ }
 const MODES = [['shuffle', '随机播放'], ['one', '单曲循环'], ['order', '按顺序循环']];
-const ALL = '全部';
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } })();
 const state = {
   musicOn: saved.musicOn === true,
@@ -13,17 +20,9 @@ const state = {
   musicVolume: Number.isFinite(saved.musicVolume) ? saved.musicVolume : 0.6,
   sfxVolume: Number.isFinite(saved.sfxVolume) ? saved.sfxVolume : 0.7,
   mode: MODES.some(([m]) => m === saved.mode) ? saved.mode : 'shuffle',
-  group: TRACKS.some((t) => t.group === saved.group) ? saved.group : ALL,    // which songs are played
   track: TRACKS.some((t) => t.id === saved.track) ? saved.track : TRACKS[0]?.id ?? null,    // the last one played
   at: Number.isFinite(saved.at) && saved.at >= 0 ? saved.at : 0,                         // and where it was, seconds
 };
-if (TRACKS.length && !pool().some((t) => t.id === state.track)) [state.track, state.at] = [pool()[0].id, 0];
-
-// the songs of the chosen group
-function pool() {
-  return state.group === ALL ? TRACKS : TRACKS.filter((t) => t.group === state.group);
-}
-
 function keep() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* private window: not kept */ }
 }
@@ -63,7 +62,7 @@ function thePlayer() {
     keep();
   });
   player.addEventListener('error', () => {    // a song that cannot be played: the next one, but not for ever
-    if (!state.musicOn || ++failed > 2 || pool().length < 2) return;
+    if (!state.musicOn || ++failed > 2 || TRACKS.length < 2) return;
     next();
   });
   return player;
@@ -97,18 +96,18 @@ function play(id) {
   drawPanel();
 }
 
-// the song one step on or back in the chosen group
+// the song one step on or back in the list
 function beside(step) {
-  const songs = pool();
+  const songs = TRACKS;
   return songs[(songs.findIndex((t) => t.id === state.track) + step + songs.length) % songs.length].id;
 }
 
 function following() {
   if (state.mode === 'order' || state.mode === 'one') return beside(1);
-  // shuffle: any song of the group but one of the last few
-  const songs = pool();
+  // shuffle: any song but one of the last few
+  const songs = TRACKS;
   if (songs.length < 2) return songs[0].id;
-  const keepOut = Math.min(6, songs.length - 2);    // none in a group of two (and slice(-0) would be all)
+  const keepOut = Math.min(6, songs.length - 2);    // none with two songs (and slice(-0) would be all)
   const recent = new Set([state.track, ...(keepOut > 0 ? history.slice(-keepOut) : [])]);
   const others = songs.filter((t) => !recent.has(t.id));
   return others[Math.floor(Math.random() * others.length)].id;
@@ -123,18 +122,6 @@ function next() {
 
 function previous() {
   if (TRACKS.length) play(history.pop() ?? beside(-1));
-}
-
-// another group: the song playing stays if it belongs to it, else one of the group starts
-function choose(group) {
-  state.group = group;
-  history.length = 0;
-  if (pool().some((t) => t.id === state.track)) {
-    keep();
-    drawPanel();
-  } else {
-    play(pool()[0].id);
-  }
 }
 
 // ----- effects -----
@@ -365,13 +352,7 @@ function drawPanel() {
     return;
   }
 
-  const groups = element('div', undefined, 'switches');
-  for (const group of [ALL, ...GROUPS]) {
-    if (group === ALL || TRACKS.some((t) => t.group === group)) groups.append(button(group, () => choose(group), group === state.group));
-  }
-  panel.append(groups);
-
-  const songs = pool();
+  const songs = TRACKS;
   const index = songs.findIndex((t) => t.id === state.track);
   panel.append(element('h2', `${state.musicOn ? '正在播放' : '上次播放'}：${current().name}（${index + 1}/${songs.length}）`));
   const move = element('div', undefined, 'switches');
@@ -387,22 +368,17 @@ function drawPanel() {
   move.append(button('上一首', previous), button('下一首', next), mode);
   panel.append(move);
 
-  for (const group of GROUPS) {
-    const mine = songs.filter((t) => t.group === group);
-    if (!mine.length) continue;
-    if (state.group === ALL) panel.append(element('h2', group));
-    const list = element('div', undefined, 'songs');
-    for (const track of mine) {
-      const one = button(track.name, () => {
-        state.musicOn = true;
-        history.push(state.track);
-        play(track.id);
-      }, track.id === state.track);
-      one.append(element('small', track.by));
-      list.append(one);
-    }
-    panel.append(list);
+  const list = element('div', undefined, 'songs');
+  for (const track of songs) {
+    const one = button(track.name, () => {
+      state.musicOn = true;
+      history.push(state.track);
+      play(track.id);
+    }, track.id === state.track);
+    one.append(element('small', track.by));
+    list.append(one);
   }
+  panel.append(list);
   panel.append(element('div', '音乐来自 Pixabay', 'note'));
   panel.scrollTop = scroll;
 }
