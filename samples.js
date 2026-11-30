@@ -230,11 +230,12 @@ export const SORT_FILE = {
 
 const MERGE_PROGRAM = `FUNCTION_BLOCK "FB_Sample_Merge"
 { S7_Optimized_Access := 'TRUE' }
-VERSION : 1.0
+VERSION : 2.0
 //============================================================
 // Sample: three infeeds merge. One box at a time goes into the
-// merge; the infeeds take turns. The merge is free again when
-// the box has passed the eye behind it (B2).
+// merge; the infeeds take turns, free again after B2. For each
+// released box the program remembers how many belt pulses its
+// front still has to B2: the memory frames on the belt.
 //============================================================
    VAR_INPUT
       I_Start : Bool;   // Start button
@@ -243,6 +244,7 @@ VERSION : 1.0
       I_B2 : Bool;   // Eye behind merge
       I_B3 : Bool;   // Branch 1 eye
       I_B4 : Bool;   // Branch 2 eye
+      I_Enc2 : Bool;   // Merged belt encoder
    END_VAR
 
    VAR_OUTPUT
@@ -266,11 +268,24 @@ VERSION : 1.0
       Left3 : F_TRIG;   // Box left B3
       Left4 : F_TRIG;   // Box left B4
       Passed : F_TRIG;   // Box passed B2
+      Pulse : R_TRIG;   // Merged belt pulse
+      FramePos : Array[0..3] of Int;   // Pulses to B2
+      FrameFrom : Array[0..3] of Int;   // Infeed, 0 empty
    END_VAR
 
    VAR_TEMP
       i : Int;   // Loop index
       k : Int;   // Infeed asked
+      NewGrant : Int;   // Infeed released now
+      FrameNo : Int;   // Frame index
+   END_VAR
+
+   VAR CONSTANT
+      C_Dist1 : Int := 84;   // Pulses B1 to B2
+      C_Dist2 : Int := 75;   // Pulses B3 to B2
+      C_Dist3 : Int := 49;   // Pulses B4 to B2
+      C_Gone : Int := -38;   // Box left line
+      C_Last : Int := 3;   // Last frame index
    END_VAR
 
 BEGIN
@@ -280,6 +295,21 @@ BEGIN
 	END_IF;
 	IF #I_Stop THEN
 	    #Running := FALSE;
+	END_IF;
+	END_REGION
+
+	REGION Memory: each belt pulse brings every frame one place on
+	#Pulse(CLK := #I_Enc2);
+	IF #Pulse.Q THEN
+	    FOR #FrameNo := 0 TO #C_Last DO
+	        IF #FrameFrom[#FrameNo] <> 0 THEN
+	            #FramePos[#FrameNo] -= 1;
+	            IF #FramePos[#FrameNo] <= #C_Gone THEN
+	                #FrameFrom[#FrameNo] := 0;
+	                #FramePos[#FrameNo] := 0;
+	            END_IF;
+	        END_IF;
+	    END_FOR;
 	END_IF;
 	END_REGION
 
@@ -302,6 +332,7 @@ BEGIN
 	END_REGION
 
 	REGION Merge free: the next waiting infeed, in turn
+	#NewGrant := 0;
 	FOR #i := 0 TO 2 DO
 	    #k := ((#Turn - 1 + #i) MOD 3) + 1;
 	    IF
@@ -311,7 +342,28 @@ BEGIN
 	        ((#k = 3) AND #I_B4))
 	    THEN
 	        #Grant := #k;
+	        #NewGrant := #k;
 	        #Turn := (#k MOD 3) + 1;
+	    END_IF;
+	END_FOR;
+	END_REGION
+
+	REGION Memory: the released box takes a free frame
+	FOR #FrameNo := 0 TO #C_Last DO
+	    IF
+	        (#NewGrant <> 0) AND
+	        (#FrameFrom[#FrameNo] = 0)
+	    THEN
+	        #FrameFrom[#FrameNo] := #NewGrant;
+	        CASE #NewGrant OF
+	            1:
+	                #FramePos[#FrameNo] := #C_Dist1;
+	            2:
+	                #FramePos[#FrameNo] := #C_Dist2;
+	        ELSE
+	            #FramePos[#FrameNo] := #C_Dist3;
+	        END_CASE;
+	        #NewGrant := 0;
 	    END_IF;
 	END_FOR;
 	END_REGION
@@ -344,6 +396,12 @@ export const MERGE_FILE = {
     supply: { every: 7, gap: 1, colour: 'yellow' },
   },
   panel: [],
+  // the memory frames: pos = pulses until the front of the box reaches "zero" (a place on the
+  // line), from = its infeed (0 empty). White: main line, red and blue: the two branches
+  frames: {
+    pos: 'FramePos', from: 'FrameFrom', encoder: 'Enc2', zero: { part: 1, at: 3.4 }, size: 0.6,
+    colours: ['#ffffff', '#ff4d40', '#2f8cff'],
+  },
   program: MERGE_PROGRAM.split('\n'),
 };
 

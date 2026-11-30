@@ -174,12 +174,12 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=36", "app/view": "./view.js?v=36",
-                   "app/scl": "./scl.js?v=36", "app/wiring": "./wiring.js?v=36", "app/panel": "./panel.js?v=36",
-                    "app/builder": "./builder.js?v=36", "app/build-logic": "./build_logic.js?v=36",
-                   "app/music": "./music.js?v=36", "app/operator": "./operator.js?v=36",
-                   "app/operator-core": "./operator_core.js?v=36", "app/link": "./link.js?v=36",
-                   "app/samples": "./samples.js?v=36", "app/line-file": "./line_file.js?v=36" } }
+    { "imports": { "app/sim": "./sim.js?v=37", "app/view": "./view.js?v=37",
+                   "app/scl": "./scl.js?v=37", "app/wiring": "./wiring.js?v=37", "app/panel": "./panel.js?v=37",
+                    "app/builder": "./builder.js?v=37", "app/build-logic": "./build_logic.js?v=37",
+                   "app/music": "./music.js?v=37", "app/operator": "./operator.js?v=37",
+                   "app/operator-core": "./operator_core.js?v=37", "app/link": "./link.js?v=37",
+                   "app/samples": "./samples.js?v=37", "app/line-file": "./line_file.js?v=37" } }
   </script>
 </head>
 <body>
@@ -201,7 +201,7 @@
         <button id="share">分享</button>
         <button id="refresh" hidden>更新</button>
       </div>
-      <div class="version">版本 36</div>
+      <div class="version">版本 37</div>
     </div>
   </div>
   <div id="table" class="table" hidden></div>
@@ -234,14 +234,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请双击 start.cmd 打开';
   </script>
-  <script type="module" src="./main.js?v=36"></script>
+  <script type="module" src="./main.js?v=37"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=36"></script>
-  <script type="module" src="./update.js?v=36"></script>
-  <script type="module" src="./parts.js?v=36"></script>
-  <script type="module" src="./sound.js?v=36"></script>
-  <script type="module" src="./awake.js?v=36"></script>
-  <script type="module" src="./install.js?v=36"></script>
+  <script type="module" src="./share.js?v=37"></script>
+  <script type="module" src="./update.js?v=37"></script>
+  <script type="module" src="./parts.js?v=37"></script>
+  <script type="module" src="./sound.js?v=37"></script>
+  <script type="module" src="./awake.js?v=37"></script>
+  <script type="module" src="./install.js?v=37"></script>
 </body>
 </html>

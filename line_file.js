@@ -13,8 +13,20 @@ function errorLine(text, message) {
   return at ? text.slice(0, Number(at[1])).split('\n').length : null;
 }
 
-// the text of a file -> { name, layout, panel, program (text or null) }; says in plain words what is
-// wrong
+// "frames": memory frames, the places a line's program remembers, drawn on the belt. pos and from
+// name two arrays of that program: encoder pulses until the front of an item reaches the "zero"
+// place, and which infeed it came from (0 = empty). A wrong shape means no frames.
+function framesOf(raw) {
+  const name = (value) => typeof value === 'string' && /^\w{1,40}$/.test(value);
+  const good = raw && name(raw.pos) && name(raw.from) && /^Enc\d{1,2}$/.test(raw.encoder)
+    && Number.isInteger(raw.zero?.part) && raw.zero.part >= 0 && Number.isFinite(raw.zero.at)
+    && raw.size > 0 && raw.size <= 3
+    && Array.isArray(raw.colours) && raw.colours.length > 0 && raw.colours.every((one) => /^#[0-9a-f]{6}$/i.test(one));
+  return good ? raw : null;
+}
+
+// the text of a file -> { name, layout, panel, frames (or null), program (text or null) }; says in
+// plain words what is wrong
 export function readLineFile(text) {
   if (typeof text !== 'string' || text.length > LONGEST) throw new Error('这个文件太大，读不了');
   const plain = text.replace(/^﻿/, '');
@@ -33,6 +45,7 @@ export function readLineFile(text) {
     name: typeof data.name === 'string' ? data.name.slice(0, 60) : '',
     layout: data.layout,
     panel: Array.isArray(data.panel) ? data.panel : [],
+    frames: framesOf(data.frames),
     program: program.trim() ? program : null,
   };
 }

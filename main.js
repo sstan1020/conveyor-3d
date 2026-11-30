@@ -1,6 +1,6 @@
 // Joins the parts. Every scan: program reads inputs and writes outputs, then the world moves.
 // Every screen frame: run the scans that are due, then draw.
-import { SCAN, createWorld, stepWorld } from 'app/sim';
+import { SCAN, PULSE_LENGTH, createWorld, stepWorld } from 'app/sim';
 import { createView } from 'app/view';
 import { stoppedScan, blockPlaces, autoWiring, createSclScan } from 'app/wiring';
 import { FbProgram } from 'app/scl';
@@ -156,8 +156,53 @@ function plcScan() {
     sclPanel?.programFailed(error);
   }
   operator.cut(world);                     // the directly working ones act past the program
+  frameTravel = frameBeltTravel();         // the belt as the program saw it: before it moves on
   sample.step(world, SCAN);                // the machine: obeys the outputs, writes the sensors
   operator.after(world);                   // which lamps are lit
+}
+
+// ----- memory frames -----
+// "frames" in the line's JSON (line_file.js): drawn from the numbers the running program keeps,
+// never from where the boxes are, so a wrong number shows at once.
+
+const lineFrames = (outside ? shared.frames : sampleLine(sampleName).frames) ?? null;
+let frameTravel = 0;    // micrometres, see plcScan
+const FRAME_ROOM = 0.05;    // the frame is this much longer than the item at each end
+
+function frameBeltTravel() {
+  return lineFrames ? world.beltTravel[Number(lineFrames.encoder.slice(3)) - 1] ?? 0 : 0;
+}
+
+// between: how far the picture is from the scan before to the last one, like the boxes
+function memoryFrames(between) {
+  const spec = lineFrames;
+  const zeroPart = spec && world.parts[spec.zero.part];
+  if (!zeroPart || !programScan.read) return [];    // no SCL block is running
+  let pos;
+  let from;
+  try {
+    pos = programScan.read(spec.pos.toLowerCase()).a;
+    from = programScan.read(spec.from.toLowerCase()).a;
+  } catch {
+    return [];    // the program has no such arrays
+  }
+  if (!Array.isArray(pos) || !Array.isArray(from)) return [];
+  // the program counts whole pulses; the part of a pulse in between is added from the belt's
+  // travel as the program last saw it, so a frame glides and never jumps back
+  const pulse = PULSE_LENGTH * 1e6;
+  const shown = frameTravel + (frameBeltTravel() - frameTravel) * between;
+  const partPulse = Math.floor((frameTravel + pulse / 2) / pulse) - shown / pulse;
+  const marks = [];
+  for (let i = 0; i < pos.length; i++) {
+    const infeed = Number(from[i]);
+    if (!infeed) continue;
+    const middle = zeroPart.from + spec.zero.at - (Number(pos[i]) + partPulse) * PULSE_LENGTH - spec.size / 2;
+    marks.push({
+      from: middle - spec.size / 2 - FRAME_ROOM, to: middle + spec.size / 2 + FRAME_ROOM,
+      width: spec.size + 0.2, colour: spec.colours[(infeed - 1) % spec.colours.length],
+    });
+  }
+  return marks;
 }
 
 // ----- operator panel -----
@@ -434,6 +479,7 @@ function frame(now) {
     plcScan();
     due -= SCAN;
   }
+  world.marks = memoryFrames(due / SCAN);
   view.draw(world, due / SCAN);
   operator.show();
   showNumbers();
