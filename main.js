@@ -12,10 +12,11 @@ import { readLineFile } from 'app/line-file';
 import { createOperator } from 'app/operator';
 import { planPanel, KINDS } from 'app/operator-core';
 import { unpackLine } from 'app/link';
+import { createReplay } from 'app/replay';
 
-// The pages. Every line is made from parts (sim.js).
-// Visitors get the samples in the menu (the merge sample first). A line from outside comes as a
-// link, ...#json={...} or ...?sample=build#line=... (compressed), and is only run.
+// The pages. The merge page plays a recorded run (replay.js); every other line is made from parts
+// (sim.js). Visitors get the pages in the menu (the merge page first). A line from outside comes as
+// a link, ...#json={...} or ...?sample=build#line=... (compressed), and is only run.
 // ...?layout=sort is the same as ...?sample=sort.
 // what went wrong on a line made from parts: a line of its own in the status, so it is not broken up
 const faults = (w) => {
@@ -35,10 +36,13 @@ const SAMPLES = {
     counts: (w) => `线上 ${w.boxes.length} · 分好 ${w.delivered}${faults(w)}`,
   },
   merge: {
-    // a phone held upright starts closer, the user's numbers for this page: -33 / 50 at 160 %
-    makeWorld: () => Object.assign(runWorld(tidy(sampleLine('merge').layout)), { tallTurn: 50, tallLift: 33, tallZoom: 1.6 }),
-    makeLogic: () => programScanFor(compile(sampleLine('merge').program)),
-    programName: '汇流演示：一次放一个，三条进料轮流',
+    // a recorded run, played again and again (replay.js): no program is on the page
+    replay: true,
+    // the user's start views for this page, as before: a computer -54 / 32 at 173 %, a phone held
+    // upright -33 / 50 at 160 %
+    makeWorld: () => Object.assign(replay.world, START_VIEW, COMPUTER_VIEW, { tallTurn: 50, tallLift: 33, tallZoom: 1.6 }),
+    makeLogic: () => () => {},
+    programName: '汇流回放',
     scl: false,
     counts: (w) => `出线 ${w.delivered} · 撞车 ${w.collisions} 次`,
   },
@@ -103,12 +107,19 @@ const asked = layoutAsked ?? query.get('sample');
 const linked = layoutAsked === null && query.get('sample') === 'build' && location.hash.startsWith('#line=') ? location.hash.slice(6) : null;
 const shared = typed !== null ? typedLine(typed) : linked === null ? null : await unpackLine(linked);
 // a link or a layout name that cannot be read opens the start page
-const unknownLayout = layoutAsked !== null && !Object.hasOwn(SAMPLE_FILES, layoutAsked);
+const isSample = (name) => name === 'merge' || name === 'sort';
+const unknownLayout = layoutAsked !== null && !isSample(layoutAsked);
 const broken = ((linked !== null || typed !== null) && !shared) || unknownLayout;
 if (broken) history.replaceState(null, '', './');
-const sampleName = shared ? 'build' : Object.hasOwn(SAMPLE_FILES, asked ?? '') ? asked : 'merge';
+const sampleName = shared ? 'build' : isSample(asked) ? asked : 'merge';
 const sample = SAMPLES[sampleName];
-for (const one of [SAMPLES.sort, SAMPLES.merge]) Object.assign(one, { step: stepWorld, nameOf: SAMPLES.build.nameOf });
+Object.assign(SAMPLES.sort, { step: stepWorld, nameOf: SAMPLES.build.nameOf });
+
+// the recorded run of the merge page: its file goes with the version of this page
+const replay = sample.replay
+  ? createReplay(await (await fetch(new URL(`./merge_replay.json${new URL(import.meta.url).search}`, import.meta.url))).json())
+  : null;
+if (replay) Object.assign(SAMPLES.merge, { step: (world, dt) => replay.step(world, dt), nameOf: (key) => key });
 
 // share.js shows the messages; while the page is still starting it may not be listening yet
 const say = (text, seconds = 5) => {
@@ -165,7 +176,7 @@ function plcScan() {
 // "frames" in the line's JSON (line_file.js): drawn from the numbers the running program keeps,
 // never from where the boxes are, so a wrong number shows at once.
 
-const lineFrames = (outside ? shared.frames : sampleLine(sampleName).frames) ?? null;
+const lineFrames = (outside ? shared.frames : replay ? null : sampleLine(sampleName).frames) ?? null;
 let frameTravel = 0;    // micrometres, see plcScan
 const FRAME_ROOM = 0.05;    // the frame is this much longer than the item at each end
 
@@ -239,13 +250,16 @@ for (const link of document.querySelectorAll('.samples a')) {
   if (link.dataset.sample === sampleName) link.setAttribute('aria-current', 'page');
 }
 document.getElementById('toggleScl').hidden = !sample.scl;
+document.getElementById('toggleTable').hidden = Boolean(replay);    // a recording has no variables
 // run the first 45 s of a sample before showing anything, so a visitor does not meet an empty line
-if (!outside) for (let i = 0; i < 45 / SCAN; i++) plcScan();
+// (a recording starts with its line already full)
+if (!outside && !replay) for (let i = 0; i < 45 / SCAN; i++) plcScan();
 
 const cardHead = document.querySelector('.cardHead');    // the part of the card that is always there
 const view = createView(document.getElementById('scene'), world, () => cardHead.getBoundingClientRect().bottom);
 window.simWorld = world;    // lets a test look at the numbers
 window.simView = view;
+window.simReplay = replay;
 
 for (const [id, name] of [['start', 'Start'], ['stop', 'Stop']]) {
   document.getElementById(id).addEventListener('click', () => { buttonTime[name] = 0.1; });
@@ -421,7 +435,7 @@ window.addEventListener('resize', () => { makeRoom(); view.refit(); });
 
 const keys = {
   Space: () => { buttonTime[world.io.outputs.Lamp_Run ? 'Stop' : 'Start'] = 0.1; },
-  KeyV: () => click('toggleTable'),
+  KeyV: () => { if (!replay) click('toggleTable'); },
   KeyS: () => { if (sclPanel) click('toggleScl'); },
   KeyP: () => { if (!operatorButton.hidden || !operatorPanel.hidden) click('openOperator'); },
   KeyO: () => { if (!sclPanel) return; if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
@@ -455,7 +469,8 @@ function showNumbers() {
   // tilt and turn, as the user writes them (the third angle, the lean, is always 0: not shown)
   setText(angleChip, `视角 ${angle.x}/${angle.y} · 缩放 ${view.zoom()}%`);
   // one line at the top left; a loaded SCL block is named under it
-  const state = world.io.outputs.Lamp_Run ? '● 运行中' : '■ 已停止';
+  const state = replay ? (world.io.outputs.Lamp_Run ? '● 回放中' : '■ 回放暂停')
+    : (world.io.outputs.Lamp_Run ? '● 运行中' : '■ 已停止');
   const own = document.body.dataset.ownProgram ? `\n${programName}` : '';
   setText(readout, programScan === stoppedScan ? '■ 程序出错，线已停' : `${state} · ${sample.counts(world)}${own}`);
   if (table.hidden) return;
@@ -479,7 +494,7 @@ function frame(now) {
     plcScan();
     due -= SCAN;
   }
-  world.marks = memoryFrames(due / SCAN);
+  world.marks = replay ? replay.marks(due / SCAN) : memoryFrames(due / SCAN);
   view.draw(world, due / SCAN);
   operator.show();
   showNumbers();

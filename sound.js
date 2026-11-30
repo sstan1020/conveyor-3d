@@ -376,7 +376,9 @@ function drawPanel() {
   panel.scrollTop = scroll;
 }
 
-openButton.addEventListener('click', () => drawPanel());    // main.js shows and hides the panel
+// main.js shows and hides the panel. Drawn a moment later: on a page where main.js has to wait while
+// starting (a recording or a link), this script joins the button first
+openButton.addEventListener('click', () => setTimeout(drawPanel, 0));
 drawPanel();
 
 // lets a test look at what is going on, and render one effect into a silent offline context

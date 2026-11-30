@@ -8,8 +8,9 @@ const FILES = [
   './', './manifest.webmanifest',
   ...['main', 'sim', 'view', 'scl', 'wiring', 'panel', 'builder', 'build_logic',
     'share', 'parts', 'music', 'sound', 'update', 'awake', 'install', 'operator', 'operator_core', 'link', 'samples',
-    'line_file']
+    'line_file', 'replay']
     .map((name) => `./${name}.js?v=${V}`),
+  `./merge_replay.json?v=${V}`,    // the recorded run of the merge page
   './lib/three.module.min.js', './lib/OrbitControls.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
