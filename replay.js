@@ -1,6 +1,6 @@
-// Plays a recorded run of a merge line again and again: the boxes, photo eyes, motors and memory
-// frames exactly as they were recorded. No PLC program, no SCL and no machine rules here: it only
-// puts things where the recording says. No screen code.
+// Plays a recorded run again and again: the boxes, photo eyes, motors, switches and memory frames
+// exactly as they were recorded. No PLC program, no SCL and no machine rules here: it only puts
+// things where the recording says. No screen code.
 
 export function createReplay(record) {
   const { scene, pictures, every, frameColours } = record;
@@ -13,6 +13,7 @@ export function createReplay(record) {
     path: scene.paths[0],
     conveyors: scene.conveyors.map((c) => ({ ...c, path: scene.paths[c.path] })),
     sensors: scene.sensors.map((s) => ({ ...s, path: scene.paths[s.path] })),
+    diverts: scene.diverts ?? [],    // switches, drawn with their eye and name plate
     stopPlate: false,
     boxWidth: scene.boxWidth,
     ...scene.view,
@@ -22,6 +23,7 @@ export function createReplay(record) {
     marks: [],
     delivered: 0,
     collisions: 0,
+    wrong: 0,    // boxes that left by another way than their destination
   };
 
   // the recorded picture at or before a time, the one after it, and how far between them
@@ -30,28 +32,40 @@ export function createReplay(record) {
     return { now: pictures[i], next: pictures[i + 1], part: Math.min(1, t / every - i) };
   }
 
-  // every box at a time: [number, belt, place in m, hit]
+  // every box at a time: [number, way, place in m, hit, destination]
   function boxesAt(t) {
     const { now, next, part } = around(t);
-    const later = new Map(next[4].map((box) => [box[0], box[2]]));
-    return now[4].map(([id, route, s, hit]) => [id, route, (s + ((later.get(id) ?? s) - s) * part) / 1000, hit]);
+    const later = new Map(next[4].map((box) => [box[0], box]));
+    return now[4].map(([id, way, s, hit, dest]) => {
+      const then = later.get(id);
+      // on another way in the next picture (it turned off): its places there are measured anew
+      const to = then && then[1] === way ? then[2] : s;
+      return [id, way, (s + (to - s) * part) / 1000, hit, dest];
+    });
   }
 
   function show(wrapped) {
-    const earlier = wrapped ? null : new Map(boxesAt(before).map((box) => [box[0], box[2]]));
-    world.boxes = boxesAt(time).map(([id, route, s, hit]) => ({
-      id, path: scene.paths[route], size: scene.boxSize, width: scene.boxWidth, hit: Boolean(hit),
-      paint: scene.paint?.[route] ?? undefined,    // its colour: the same as its memory frames
-      s, prevS: earlier?.get(id) ?? s,
-    }));
-    const [eyes, motors, hits, out] = around(time).now;
+    const earlier = wrapped ? null : new Map(boxesAt(before).map((box) => [box[0], box]));
+    world.boxes = boxesAt(time).map(([id, way, s, hit, dest]) => {
+      const was = earlier?.get(id);
+      return {
+        id, path: scene.paths[way], size: scene.boxSize, width: scene.boxWidth, hit: Boolean(hit),
+        // its colour: by destination, or the same as its infeed's memory frames
+        paint: (scene.boxPaint ? scene.boxPaint[dest] : scene.paint?.[way]) ?? undefined,
+        dest: scene.boxPaint ? dest : undefined,    // written on top of the box
+        s, prevS: was && was[1] === way ? was[2] : s,
+      };
+    });
+    const [eyes, motors, hits, out, , , wrong, switches] = around(time).now;
     scene.eyes.forEach((key, k) => {
       world.blocked[key] = Boolean(eyes & (2 ** k));
       world.io.inputs[key] = world.blocked[key];
     });
     scene.motors.forEach((key, k) => { world.io.outputs[`${key}_Run`] = playing && Boolean(motors & (2 ** k)); });
+    (scene.switches ?? []).forEach((key, k) => { world.io.outputs[key] = Boolean(switches & (2 ** k)); });
     world.delivered = out;
     world.collisions = hits;
+    world.wrong = wrong ?? 0;
   }
 
   show(true);

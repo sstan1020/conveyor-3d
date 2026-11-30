@@ -2,21 +2,19 @@
 // Every screen frame: run the scans that are due, then draw.
 import { SCAN, PULSE_LENGTH, createWorld, stepWorld } from 'app/sim';
 import { createView } from 'app/view';
-import { stoppedScan, blockPlaces, autoWiring, createSclScan } from 'app/wiring';
-import { FbProgram } from 'app/scl';
+import { stoppedScan } from 'app/wiring';
 import { createSclPanel } from 'app/panel';
 import { tidy } from 'app/builder';
 import { createBuildLogic } from 'app/build-logic';
-import { SAMPLE_FILES } from 'app/samples';
 import { readLineFile } from 'app/line-file';
 import { createOperator } from 'app/operator';
 import { planPanel, KINDS } from 'app/operator-core';
 import { unpackLine } from 'app/link';
 import { createReplay } from 'app/replay';
 
-// The pages. The merge page plays a recorded run (replay.js); every other line is made from parts
-// (sim.js). Visitors get the pages in the menu (the merge page first). A line from outside comes as
-// a link, ...#json={...} or ...?sample=build#line=... (compressed), and is only run.
+// The pages. The two pages in the menu play a recorded run (replay.js); a line from outside is made
+// from parts (sim.js). Visitors get the pages in the menu (the merge page first). A line from outside
+// comes as a link, ...#json={...} or ...?sample=build#line=... (compressed), and is only run.
 // ...?layout=sort is the same as ...?sample=sort.
 // what went wrong on a line made from parts: a line of its own in the status, so it is not broken up
 const faults = (w) => {
@@ -25,19 +23,19 @@ const faults = (w) => {
   return text && `\n${text}`;
 };
 const SAMPLES = {
-  // made from a line file (samples.js): the line as JSON and its program in SCL, which runs here
+  // recorded runs, played again and again (replay.js): no program is on these pages
   sort: {
-    // its start view, the user's numbers: -67 / 48 at 160 %, on every screen
-    makeWorld: () => Object.assign(runWorld(tidy(sampleLine('sort').layout)),
-      { wideTurn: 48, wideLift: 67, wideZoom: 1.6, tallTurn: 48, tallLift: 67, tallZoom: 1.6 }),
-    makeLogic: () => programScanFor(compile(sampleLine('sort').program)),
-    programName: '分拣演示：三个入口轮流进，读目的地，红左蓝右黄直走',
+    replay: 'sort_replay.json',
+    // its start view is in the recording: the user's -67 / 48 at 160 %, on every screen
+    makeWorld: () => replay.world,
+    makeLogic: () => () => {},
+    programName: '分拣回放',
     scl: false,
-    counts: (w) => `线上 ${w.boxes.length} · 分好 ${w.delivered}${faults(w)}`,
+    // (one line on a small phone: collisions are written only when there are any)
+    counts: (w) => `分好 ${w.delivered} · 错分 ${w.wrong}${w.collisions ? ` · 撞车 ${w.collisions}` : ''}`,
   },
   merge: {
-    // a recorded run, played again and again (replay.js): no program is on the page
-    replay: true,
+    replay: 'merge_replay.json',
     // the user's start views for this page, as before: a computer -54 / 32 at 173 %, a phone held
     // upright -33 / 50 at 160 %
     makeWorld: () => Object.assign(replay.world, START_VIEW, COMPUTER_VIEW, { tallTurn: 50, tallLift: 33, tallZoom: 1.6 }),
@@ -70,21 +68,6 @@ const SAMPLES = {
     },
   },
 };
-// A sample is read exactly like a user's JSON (readLineFile, tidy, compile); only its text comes
-// from the page itself (samples.js)
-function sampleLine(name) {
-  return readLineFile(JSON.stringify(SAMPLE_FILES[name]));
-}
-
-// an SCL program as text -> the compiled blocks
-function compile(text) {
-  return FbProgram.compileFiles([{ name: 'layout program', text }]);
-}
-// a scan of that program on the machine now on screen, joined by the signal names
-function programScanFor(program) {
-  return createSclScan(program, autoWiring(blockPlaces(program), world.io), () => {});
-}
-
 const query = new URLSearchParams(location.search);
 const layoutAsked = query.get('layout');    // a sample by its name
 // ...#json={...}: the JSON of a line written right behind the address, as in a layout file. What an
@@ -113,13 +96,11 @@ const broken = ((linked !== null || typed !== null) && !shared) || unknownLayout
 if (broken) history.replaceState(null, '', './');
 const sampleName = shared ? 'build' : isSample(asked) ? asked : 'merge';
 const sample = SAMPLES[sampleName];
-Object.assign(SAMPLES.sort, { step: stepWorld, nameOf: SAMPLES.build.nameOf });
-
-// the recorded run of the merge page: its file goes with the version of this page
+// the recorded run of a page in the menu: its file goes with the version of this page
 const replay = sample.replay
-  ? createReplay(await (await fetch(new URL(`./merge_replay.json${new URL(import.meta.url).search}`, import.meta.url))).json())
+  ? createReplay(await (await fetch(new URL(`./${sample.replay}${new URL(import.meta.url).search}`, import.meta.url))).json())
   : null;
-if (replay) Object.assign(SAMPLES.merge, { step: (world, dt) => replay.step(world, dt), nameOf: (key) => key });
+if (replay) Object.assign(sample, { step: (world, dt) => replay.step(world, dt), nameOf: (key) => key });
 
 // share.js shows the messages; while the page is still starting it may not be listening yet
 const say = (text, seconds = 5) => {
@@ -176,7 +157,7 @@ function plcScan() {
 // "frames" in the line's JSON (line_file.js): drawn from the numbers the running program keeps,
 // never from where the boxes are, so a wrong number shows at once.
 
-const lineFrames = (outside ? shared.frames : replay ? null : sampleLine(sampleName).frames) ?? null;
+const lineFrames = (outside && shared.frames) || null;
 let frameTravel = 0;    // micrometres, see plcScan
 const FRAME_ROOM = 0.05;    // the frame is this much longer than the item at each end
 
@@ -251,9 +232,6 @@ for (const link of document.querySelectorAll('.samples a')) {
 }
 document.getElementById('toggleScl').hidden = !sample.scl;
 document.getElementById('toggleTable').hidden = Boolean(replay);    // a recording has no variables
-// run the first 45 s of a sample before showing anything, so a visitor does not meet an empty line
-// (a recording starts with its line already full)
-if (!outside && !replay) for (let i = 0; i < 45 / SCAN; i++) plcScan();
 
 const cardHead = document.querySelector('.cardHead');    // the part of the card that is always there
 const view = createView(document.getElementById('scene'), world, () => cardHead.getBoundingClientRect().bottom);
