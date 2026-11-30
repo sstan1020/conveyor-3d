@@ -41,6 +41,7 @@ export function createReplay(record) {
     const earlier = wrapped ? null : new Map(boxesAt(before).map((box) => [box[0], box[2]]));
     world.boxes = boxesAt(time).map(([id, route, s, hit]) => ({
       id, path: scene.paths[route], size: scene.boxSize, width: scene.boxWidth, hit: Boolean(hit),
+      paint: scene.paint?.[route] ?? undefined,    // its colour: the same as its memory frames
       s, prevS: earlier?.get(id) ?? s,
     }));
     const [eyes, motors, hits, out] = around(time).now;
