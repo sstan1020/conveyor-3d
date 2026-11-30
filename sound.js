@@ -207,9 +207,6 @@ export const EFFECTS = {
   start: (t) => { blip(t, 'square', 330, 340, 0.09, 0.12); blip(t + 0.09, 'square', 495, 500, 0.12, 0.12); blip(t + 0.2, 'square', 660, 665, 0.2, 0.12); },
   stop: (t) => { blip(t, 'square', 520, 510, 0.1, 0.12); blip(t + 0.11, 'square', 300, 190, 0.28, 0.12); },
   eye: (t) => blip(t, 'sine', pick([1500, 1650, 1800]), 1400, 0.045, 0.1),
-  book0: (t) => { blip(t, 'sine', 740, 745, 0.07, 0.2); blip(t + 0.06, 'sine', 988, 990, 0.1, 0.2); },
-  book1: (t) => { blip(t, 'sine', 880, 885, 0.07, 0.2); blip(t + 0.06, 'sine', 1175, 1178, 0.1, 0.2); },
-  book2: (t) => { blip(t, 'sine', 988, 993, 0.07, 0.2); blip(t + 0.06, 'sine', 1319, 1322, 0.1, 0.2); },
   go: (t) => swish(t, 350, 2200, 0.28, 0.2),
   pick: (t) => { blip(t, 'sine', 300, 1200, 0.16, 0.3); swish(t + 0.05, 900, 3000, 0.18, 0.1); },
   out: (t) => blip(t, 'triangle', pick([392, 440, 523]), 660, 0.14, 0.18),
@@ -232,7 +229,7 @@ export function effect(name) {
 // what happens on the line, noticed from the machine's own numbers, once per screen frame
 let seen = null;
 addEventListener('sim3d-frame', (event) => {
-  const { world, booked } = event.detail;
+  const { world } = event.detail;
   const now = {
     world,
     lamp: world.io.outputs.Lamp_Run,
@@ -240,18 +237,14 @@ addEventListener('sim3d-frame', (event) => {
     picked: world.picker?.taken ?? 0,
     out: world.delivered ?? 0,
     hits: (world.collisions ?? 0) + (world.switchFaults ?? 0),    // both faults sound the same
-    places: booked ?? [],
   };
   if (seen && seen.world === world) {
     if (now.lamp !== seen.lamp) effect(now.lamp ? 'start' : 'stop');
     if (now.eyes.some((on, i) => on && !seen.eyes[i])) effect('eye');
-    for (const place of now.places) {
-      if (!seen.places.some((other) => other.front === place.front && other.belt === place.belt)) effect(`book${place.belt % 3}`);
-    }
     // an infeed that starts its motor while its eye is covered sends a box on
     for (const sensor of world.sensors) {
       const motor = `M${sensor.id.slice(1)}_Run`;
-      if (now.places.length && world.io.inputs[sensor.id] && world.io.outputs[motor] && seen.motors[motor] === false) effect('go');
+      if (now.lamp === seen.lamp && world.io.inputs[sensor.id] && world.io.outputs[motor] && seen.motors[motor] === false) effect('go');
     }
     if (now.picked > seen.picked) effect('pick');
     if (now.out > seen.out) effect('out');

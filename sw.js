@@ -6,7 +6,7 @@ const VERSION = `sim3d-v${V}`;
 
 const FILES = [
   './', './manifest.webmanifest',
-  ...['main', 'sim', 'view', 'scl', 'wiring', 'panel', 'merge_sim', 'merge_logic', 'builder', 'build_logic',
+  ...['main', 'sim', 'view', 'scl', 'wiring', 'panel', 'builder', 'build_logic',
     'share', 'parts', 'music', 'sound', 'update', 'awake', 'install', 'operator', 'operator_core', 'link', 'samples',
     'line_file']
     .map((name) => `./${name}.js?v=${V}`),

@@ -5,36 +5,6 @@
 export const FILE_VERSION = 1;
 const LONGEST = 300000;    // characters of a file
 
-// what is written into a file. variables: their names and meanings, for reading only (not read back)
-export function makeFile({ name, layout, panel = [], program = null, variables = null }) {
-  const supply = { ...layout.supply };
-  delete supply.perBatch;    // the machine's own settings, not part of a line
-  delete supply.pause;
-  const file = { version: FILE_VERSION, name, layout: { ...layout, supply }, panel };
-  if (variables) file.variables = variables;
-  if (program) file.program = String(program).replaceAll('\r\n', '\n').split('\n');
-  return file;
-}
-
-// a short value on one line, a long one spread out, so the file can be read and changed by hand
-const oneLine = (value) => {
-  if (Array.isArray(value)) return `[${value.map(oneLine).join(', ')}]`;
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value).filter(([, x]) => x !== undefined);
-    return entries.length ? `{ ${entries.map(([k, x]) => `${JSON.stringify(k)}: ${oneLine(x)}`).join(', ')} }` : '{}';
-  }
-  return JSON.stringify(value);
-};
-function spread(value, pad) {
-  const short = oneLine(value);
-  if (!value || typeof value !== 'object' || short.length + pad.length <= 100) return short;
-  const inner = `${pad}  `;
-  if (Array.isArray(value)) return `[\n${value.map((x) => inner + spread(x, inner)).join(',\n')}\n${pad}]`;
-  const entries = Object.entries(value).filter(([, x]) => x !== undefined);
-  return `{\n${entries.map(([k, x]) => `${inner}${JSON.stringify(k)}: ${spread(x, inner)}`).join(',\n')}\n${pad}}`;
-}
-export const fileText = (file) => `${spread(file, '')}\n`;
-
 // the line of the text a JSON error is at, if the browser tells
 function errorLine(text, message) {
   const told = /line (\d+)/.exec(message);

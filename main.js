@@ -1,8 +1,6 @@
 // Joins the parts. Every scan: program reads inputs and writes outputs, then the world moves.
 // Every screen frame: run the scans that are due, then draw.
 import { SCAN, createWorld, stepWorld } from 'app/sim';
-import { createMergeWorld, stepMergeWorld, bookedFrames, filterFrames, DISTANCES } from 'app/merge-sim';
-import { createMergeLogic } from 'app/merge-logic';
 import { createView } from 'app/view';
 import { stoppedScan, blockPlaces, autoWiring, createSclScan } from 'app/wiring';
 import { FbProgram } from 'app/scl';
@@ -10,12 +8,12 @@ import { createSclPanel } from 'app/panel';
 import { tidy } from 'app/builder';
 import { createBuildLogic } from 'app/build-logic';
 import { SAMPLE_FILES } from 'app/samples';
-import { makeFile, fileText, readLineFile } from 'app/line-file';
+import { readLineFile } from 'app/line-file';
 import { createOperator } from 'app/operator';
 import { planPanel, KINDS } from 'app/operator-core';
 import { unpackLine } from 'app/link';
 
-// The pages. Each has its own machine, its own demo logic and its own variable names.
+// The pages. Every line is made from parts (sim.js).
 // Visitors get the samples in the menu (the merge sample first). A line from outside comes as a
 // link, ...#json={...} or ...?sample=build#line=... (compressed), and is only run.
 // ...?layout=sort is the same as ...?sample=sort.
@@ -35,25 +33,12 @@ const SAMPLES = {
     counts: (w) => `线上 ${w.boxes.length} · 分好 ${w.delivered}${faults(w)}`,
   },
   merge: {
-    makeWorld: () => Object.assign(createMergeWorld(), COMPUTER_VIEW),
-    step: stepMergeWorld,
-    makeLogic: () => createMergeLogic(DISTANCES),
-    programName: '汇流演示：碰光电订位，到时间放行',
+    // a phone held upright starts closer, the user's numbers for this page: -33 / 50 at 160 %
+    makeWorld: () => Object.assign(runWorld(tidy(sampleLine('merge').layout)), { tallTurn: 50, tallLift: 33, tallZoom: 1.6 }),
+    makeLogic: () => programScanFor(compile(sampleLine('merge').program)),
+    programName: '汇流演示：一次放一个，三条进料轮流',
     scl: false,
-    buttons: ['Calib'],    // more push button inputs besides Start and Stop
-    // flat frames on the belt: the places the control has booked, and its sensor filters
-    frames: (w, scan, between) => {
-      if (!scan.booked) return [];
-      const booked = scan.booked();
-      return [...bookedFrames(w, booked, between), ...filterFrames(w, booked.filter, between)];
-    },
     counts: (w) => `出线 ${w.delivered} · 撞车 ${w.collisions} 次`,
-    names: {
-      Start: '开始按钮', Stop: '停止按钮', Calib: '校准按钮', B0: '主线进料等待光电', B1: '支线 1 等待光电',
-      B2: '支线 2 等待光电', B3: '汇流后光电（校准用）', Enc: '合流段编码器脉冲', M0_Run: '主线进料电机', M0_Speed: '主线进料速度', M1_Run: '支线 1 电机',
-      M1_Speed: '支线 1 速度', M2_Run: '支线 2 电机', M2_Speed: '支线 2 速度', M3_Run: '合流段电机',
-      M3_Speed: '合流段速度', Lamp_Run: '运行灯',
-    },
   },
   // a line from outside: a link with a list of parts
   build: {
@@ -121,7 +106,7 @@ const broken = ((linked !== null || typed !== null) && !shared) || unknownLayout
 if (broken) history.replaceState(null, '', './');
 const sampleName = shared ? 'build' : Object.hasOwn(SAMPLE_FILES, asked ?? '') ? asked : 'merge';
 const sample = SAMPLES[sampleName];
-Object.assign(SAMPLES.sort, { step: stepWorld, nameOf: SAMPLES.build.nameOf });
+for (const one of [SAMPLES.sort, SAMPLES.merge]) Object.assign(one, { step: stepWorld, nameOf: SAMPLES.build.nameOf });
 
 // share.js shows the messages; while the page is still starting it may not be listening yet
 const say = (text, seconds = 5) => {
@@ -147,7 +132,7 @@ function makeDemo() {
     world.picker.sensorId, world.diverts.map((divert) => divert.name));
 }
 // how long each push button input stays on
-const buttonTime = Object.fromEntries(['Start', 'Stop', ...(sample.buttons ?? [])].map((name) => [name, 0]));
+const buttonTime = { Start: 0, Stop: 0 };
 let due = 0;    // time that has passed but is not yet scanned
 let programScan = makeDemo();    // the demo logic, or the user's SCL block
 let programName = sample.programName;
@@ -177,7 +162,7 @@ function plcScan() {
 // made before the first scan, so its variables are in the table from the start
 
 const operatorPanel = document.getElementById('operator');
-const nameOfSignal = (key) => operator.describe(key) ?? sample.nameOf?.(key, world) ?? sample.names[key] ?? key;
+const nameOfSignal = (key) => operator.describe(key) ?? sample.nameOf(key, world);
 let onVariables = () => {};    // set below, once the table and the SCL panel exist
 let onOperatorSize = () => {};
 const operator = createOperator({
@@ -194,7 +179,11 @@ const operator = createOperator({
 operator.attach(world);
 // for the share button: the line and the panel on the screen
 if (outside) window.simLine = () => ({ layout: outside, panel: operator.devices() });
-document.getElementById('openOperator').hidden = !outside;
+// 操作台 is in the menu only when there is something on it: devices that came with the line, or
+// that were made for a loaded program
+const operatorButton = document.getElementById('openOperator');
+const showOperatorButton = () => { operatorButton.hidden = !(outside && operator.devices().length); };
+showOperatorButton();
 
 // ----- which sample -----
 // set up before the 3D picture, which needs the final height of the card
@@ -203,54 +192,16 @@ for (const link of document.querySelectorAll('.samples a')) {
   if (link.dataset.sample === sampleName) link.setAttribute('aria-current', 'page');
 }
 document.getElementById('toggleScl').hidden = !sample.scl;
-const cellsButton = document.getElementById('toggleCells');    // shows or hides the frames
-cellsButton.hidden = !sample.frames;
-let showFrames = true;
-cellsButton.addEventListener('click', () => {
-  showFrames = !showFrames;
-  cellsButton.classList.toggle('open', showFrames);
-});
-
-// ----- calibration (the sample whose logic measures its distances) -----
-
-const calibButton = document.getElementById('calibrate');
-const INFEED_NAMES = ['主线', '支线 1', '支线 2'];
-const distanceText = (distance) => INFEED_NAMES.map((name, k) => `${name} ${distance[`B${k}`]}`).join(' · ');
-let lastReport = 0;    // number of the last calibration that has been told
-let calibState = '';   // what a running calibration is doing: shown in the status line
-
-// the button is in the menu; how a calibration goes is in the status line, the result in a message
-function showCalibration() {
-  const now = programScan.calibration?.();
-  calibButton.hidden = !now;
-  calibState = '';
-  if (!now) return;
-  const { running, report } = now;
-  if (running) {
-    const who = INFEED_NAMES[running.infeed];
-    calibState = !world.io.outputs.Lamp_Run ? '校准暂停，点“开始”继续'
-      : running.counted !== null ? `校准中 · ${who}：数到 ${running.counted}`
-        : running.clearing ? '校准中 · 等线走空' : `校准中 · 等${who}的箱子`;
-  }
-  setText(calibButton, running ? '取消校准' : '校准');
-  if (report && report.number !== lastReport) {
-    lastReport = report.number;
-    const said = report.done ? `校准完成（脉冲）：${distanceText(now.distance)}` : '校准没有完成，距离保持原来的数';
-    dispatchEvent(new CustomEvent('sim3d-say', { detail: { text: said, seconds: 6 } }));
-  }
-}
-
 // run the first 45 s of a sample before showing anything, so a visitor does not meet an empty line
 if (!outside) for (let i = 0; i < 45 / SCAN; i++) plcScan();
-showCalibration();    // its line is part of the card, whose height the picture needs
 
 const cardHead = document.querySelector('.cardHead');    // the part of the card that is always there
 const view = createView(document.getElementById('scene'), world, () => cardHead.getBoundingClientRect().bottom);
 window.simWorld = world;    // lets a test look at the numbers
 window.simView = view;
 
-for (const [id, name] of [['start', 'Start'], ['stop', 'Stop'], ['calibrate', 'Calib']]) {
-  if (name in buttonTime) document.getElementById(id).addEventListener('click', () => { buttonTime[name] = 0.1; });
+for (const [id, name] of [['start', 'Start'], ['stop', 'Stop']]) {
+  document.getElementById(id).addEventListener('click', () => { buttonTime[name] = 0.1; });
 }
 
 // ----- variable table -----
@@ -292,6 +243,7 @@ if (sample.scl) {
       const plan = planPanel(places, wiring, operator.devices());
       if (plan.add.length) {
         operator.add(plan.add);
+        showOperatorButton();
         buildTable();
         showPanel(operatorPanel, true);
         onOperatorSize();
@@ -344,7 +296,7 @@ for (const [id, own] of panels) {
     if (operatorWasOpen !== !operatorPanel.hidden) onOperatorSize();
   });
 }
-onVariables = () => { buildTable(); sclPanel?.refresh(false); };
+onVariables = () => { showOperatorButton(); buildTable(); sclPanel?.refresh(false); };
 
 // ----- the menu at the top left -----
 
@@ -357,7 +309,7 @@ function showMenu(open) {
   menuButton.classList.toggle('open', open);
 }
 menuButton.addEventListener('click', () => showMenu(menu.hidden));
-for (const id of ['openParts', 'openMusic', 'openOperator', 'share', 'exportLine']) {
+for (const id of ['openParts', 'openMusic', 'openOperator', 'share']) {
   document.getElementById(id).addEventListener('click', () => showMenu(false));
 }
 // A click or touch anywhere else closes what is open; the right mouse button closes everything.
@@ -416,33 +368,6 @@ if (outside) {    // someone opening a link sees it run at once
     : typedProblem ? `链接里的 JSON 读不了：${typedProblem}。打开的是支线汇流` : '这个链接读不了，打开的是支线汇流', typedProblem ? 12 : 7);
 }
 
-// ----- the line as a file -----
-
-const exportButton = document.getElementById('exportLine');
-// only a line from outside (a link) is exported; the samples stay in the page
-exportButton.hidden = !outside;
-
-// the line on the screen as a JSON file. It holds no program: a block loaded with the SCL button
-// stays out of it
-function lineFile() {
-  const variables = {};
-  for (const group of ['inputs', 'outputs']) for (const key of Object.keys(world.io[group])) variables[key] = nameOfSignal(key);
-  const name = shared?.name || 'line';
-  return { name, text: fileText(makeFile({ name, layout: outside, panel: operator.devices(), variables })) };
-}
-window.simLineFile = () => (outside ? lineFile().text : null);    // lets a test look at it
-
-exportButton.addEventListener('click', () => {
-  const file = lineFile();
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([file.text], { type: 'application/json' }));
-  link.download = `${file.name.replace(/[\\/:*?"<>|]+/g, '_')}.json`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-  say(`已导出 ${link.download}${document.body.dataset.ownProgram ? '。你载入的 SCL 没有写进去' : ''}`, 6);
-});
 onOperatorSize = () => { makeRoom(); view.refit(); };
 if (!operatorPanel.hidden) onOperatorSize();
 window.addEventListener('resize', () => { makeRoom(); view.refit(); });
@@ -451,7 +376,7 @@ const keys = {
   Space: () => { buttonTime[world.io.outputs.Lamp_Run ? 'Stop' : 'Start'] = 0.1; },
   KeyV: () => click('toggleTable'),
   KeyS: () => { if (sclPanel) click('toggleScl'); },
-  KeyP: () => { if (outside) click('openOperator'); },
+  KeyP: () => { if (!operatorButton.hidden || !operatorPanel.hidden) click('openOperator'); },
   KeyO: () => { if (!sclPanel) return; if (scl.hidden) click('toggleScl'); sclPanel.chooseFile(); },
   KeyR: () => view.resetView(),
   Escape: () => { showMenu(false); for (const [id, own] of panels) if (!own.hidden) click(id); },
@@ -485,8 +410,7 @@ function showNumbers() {
   // one line at the top left; a loaded SCL block is named under it
   const state = world.io.outputs.Lamp_Run ? '● 运行中' : '■ 已停止';
   const own = document.body.dataset.ownProgram ? `\n${programName}` : '';
-  setText(readout, programScan === stoppedScan ? '■ 程序出错，线已停'
-    : calibState ? calibState : `${state} · ${sample.counts(world)}${own}`);
+  setText(readout, programScan === stoppedScan ? '■ 程序出错，线已停' : `${state} · ${sample.counts(world)}${own}`);
   if (table.hidden) return;
   for (const { group, key, cell } of cells) {
     const value = world.io[group][key];
@@ -508,13 +432,11 @@ function frame(now) {
     plcScan();
     due -= SCAN;
   }
-  world.marks = sample.frames && showFrames ? sample.frames(world, programScan, due / SCAN) : [];
   view.draw(world, due / SCAN);
   operator.show();
-  showCalibration();
   showNumbers();
   // sound.js listens and makes the effects of the line
-  dispatchEvent(new CustomEvent('sim3d-frame', { detail: { world, booked: programScan.booked?.().places } }));
+  dispatchEvent(new CustomEvent('sim3d-frame', { detail: { world } }));
   requestAnimationFrame(frame);
 }
 
