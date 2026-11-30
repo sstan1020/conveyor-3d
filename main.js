@@ -26,9 +26,11 @@ const faults = (w) => {
 const SAMPLES = {
   // made from a line file (samples.js): the line as JSON and its program in SCL, which runs here
   sort: {
-    makeWorld: () => runWorld(tidy(sampleLine('sort').layout)),
+    // its start view, the user's numbers: -67 / 48 at 160 %, on every screen
+    makeWorld: () => Object.assign(runWorld(tidy(sampleLine('sort').layout)),
+      { wideTurn: 48, wideLift: 67, wideZoom: 1.6, tallTurn: 48, tallLift: 67, tallZoom: 1.6 }),
     makeLogic: () => programScanFor(compile(sampleLine('sort').program)),
-    programName: '分拣演示：读目的地，红左蓝右黄直走',
+    programName: '分拣演示：三个入口轮流进，读目的地，红左蓝右黄直走',
     scl: false,
     counts: (w) => `线上 ${w.boxes.length} · 分好 ${w.delivered}${faults(w)}`,
   },

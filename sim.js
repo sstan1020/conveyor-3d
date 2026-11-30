@@ -41,7 +41,9 @@ export const BOX_COLOURS = { plain: 0, red: 1, blue: 2, green: 3, yellow: 4, pur
 // The side belts (branches, then diverts) get rails of these colour numbers in turn. A branch with
 // one fixed box colour has rails of that colour, so each box shows where it came from.
 const RAIL_TURN = [1, 2, 3, 4, 5, 6];
-const railOf = (spec, index) => BOX_COLOURS[spec.colour] || RAIL_TURN[index % RAIL_TURN.length];
+// rail: 'plain' (grey like the line) or a colour of its own choosing
+const railOf = (spec, index) => (spec.rail === 'plain' ? undefined
+  : BOX_COLOURS[spec.rail] || BOX_COLOURS[spec.colour] || RAIL_TURN[index % RAIL_TURN.length]);
 
 // What one supply puts on its boxes. colour: one of BOX_COLOURS, 'cycle' (red, blue, green,
 // yellow in turn), 'random', or a list of colours used in turn. dest and text: lists used in turn.
@@ -205,7 +207,7 @@ export function createWorld(layout = U_LINE) {
     const railFrom = Object.fromEntries([-1, 1].map((r) => [r, leaves(way, leaveS, parting, spec.side, r * (BELT_HALF + 0.03), BELT_HALF + 0.06).s]));
     const total = pathLength(way);
     conveyors.push({ id, path: way, from: drawFrom, to: total, lower: 0.002, railFrom, plateAtEnd: true,
-      rail: railOf({}, (layout.branches?.length ?? 0) + k) });
+      rail: railOf({ rail: spec.rail }, (layout.branches?.length ?? 0) + k) });
     const under = parts.find((part) => leaveS <= part.to) ?? parts.at(-1);
     conveyors.push({ id: `${id}-bend`, motor: under.id, path: way, from: leaveS, to: drawFrom, lineOnly: true });
     // eyes and readers on a divert are placed by their distance from the parting place

@@ -39,7 +39,7 @@ export function createView(container, world, coveredTop = () => 0) {
   scene.background = new THREE.Color(0xdfe6ee);
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 300);
 
-  addLights(scene);
+  const sun = addLights(scene);
   addFloor(scene);
 
   const important = new THREE.Box3();    // everything the camera has to keep in sight
@@ -55,14 +55,16 @@ export function createView(container, world, coveredTop = () => 0) {
     frames.clear();
     beams.clear();
     switches.length = 0;
+    const taken = takenPlaces(world);
     for (const conveyor of world.conveyors) {
-      const { model, frame } = buildConveyor(world.path, conveyor);
+      const { model, frame } = buildConveyor(world.path, conveyor, taken);
       machine.add(model);
       important.expandByObject(model);
       // a conveyor takes the frame colour of its motor (normally the motor with its own name)
       if (frame) frames.set(conveyor.id, { material: frame, motor: conveyor.motor ?? conveyor.id });
     }
     important.max.y = BELT_TOP + 0.8;    // room for a box on the belt
+    aimSun(sun, important);
 
     if (world.stopPlate !== false) {
       const endPose = poseOnPath(world.path, pathLength(world.path) + 0.045);
@@ -455,12 +457,25 @@ function addLights(scene) {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8797, 1.4));
 
   const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-  sun.position.set(4, 10, 6);
+  sun.position.copy(SUN_FROM);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.03;    // no wavy shadow stripes on the box tops
-  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 30 });
   scene.add(sun);
+  return sun;
+}
+
+// the sun's shadows must reach the whole line: their area sits on it and follows its size
+const SUN_FROM = new THREE.Vector3(4, 10, 6);    // where the light comes from
+function aimSun(sun, area) {
+  const middle = area.getCenter(new THREE.Vector3());
+  const reach = area.getSize(new THREE.Vector3()).length() / 2 + 1;
+  const away = SUN_FROM.clone().setLength(Math.max(SUN_FROM.length(), reach + 3));
+  sun.target.position.copy(middle);
+  sun.target.updateMatrixWorld();
+  sun.position.copy(middle).add(away);
+  Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: away.length() + reach + 5 });
+  sun.shadow.camera.updateProjectionMatrix();
 }
 
 function addFloor(scene) {
@@ -549,7 +564,41 @@ function namePlate(text, background = '#ffffff') {
   return plate;
 }
 
-function buildConveyor(sharedPath, conveyor) {
+// What a name plate on a frame must keep clear of: the belts beside the line, and the posts and
+// name plates of the photo eyes, readers and divert switches. clear: metres from that place.
+function takenPlaces(world) {
+  const belts = world.conveyors.filter((c) => c.path && !c.lineOnly).flatMap((c) => {
+    const places = [];
+    for (let s = c.from; s <= Math.min(c.to, pathLength(c.path)); s += 0.1) places.push({ ...poseOnPath(c.path, s), clear: 0.82 });
+    return places;
+  });
+  const switchEyes = (world.diverts ?? []).map((divert) => ({ at: divert.leaveS - SWITCH_EYE_BEFORE }));
+  const eyes = [...world.sensors, ...(world.readers ?? []), ...switchEyes].flatMap((eye) => {
+    const pose = poseOnPath(eye.path ?? world.path, eye.at);
+    // its two posts and its name plate
+    return [[-BEAM_REACH, 0.5], [BEAM_REACH, 0.5], [-(BEAM_REACH + 0.15), 0.8]].map(([across, clear]) => {
+      const [x, , z] = beside(pose, across, 0);
+      return { x, z, clear };
+    });
+  });
+  return [...belts, ...eyes];
+}
+
+// Where the name plate of a line belt goes: on the side of its frame that faces the start view,
+// like a name plate on the real machine; moved along the belt while that place is taken.
+// shares of the belt's length: the middle first, then a small step further to either side each time
+const PLATE_PLACES = [0.5, ...Array.from({ length: 10 }, (_, k) => (k + 1) * 0.042).flatMap((step) => [0.5 + step, 0.5 - step])];
+function framePlate(path, conveyor, from, to, taken) {
+  const places = PLATE_PLACES.map((share) => {
+    const pose = poseOnPath(path, from + share * (to - from));
+    const side = conveyor.plateSide ?? (Math.cos(pose.angle) - Math.sin(pose.angle) >= -0.01 ? 1 : -1);
+    return beside(pose, side * (BELT_WIDTH / 2 + 0.16), BELT_TOP - 0.34);
+  });
+  const free = ([x, , z]) => taken.every((p) => Math.hypot(p.x - x, p.z - z) > p.clear);
+  return places.find(free) ?? places[0];
+}
+
+function buildConveyor(sharedPath, conveyor, taken = []) {
   const path = conveyor.path ?? sharedPath;
   const model = new THREE.Group();
   if (conveyor.lineOnly) {    // only the path line, e.g. a join drawn over the belt it joins
@@ -605,12 +654,10 @@ function buildConveyor(sharedPath, conveyor) {
   }
 
   const plate = namePlate(conveyor.id);
-  // on the side of the frame the start view looks at, like a name plate on the real machine
-  const side = conveyor.plateSide ?? (conveyor.id === 'M3' ? -1 : 1);
   if (conveyor.plateAtStart || conveyor.plateAtEnd) {    // beyond the free end of the belt, where nothing stands in front of it
     plate.position.set(...beside(poseOnPath(path, conveyor.plateAtStart ? -0.3 : pathLength(path) + 0.35), 0, BELT_TOP + 0.2));
   } else {
-    plate.position.set(...beside(poseOnPath(path, (from + to) / 2), side * (BELT_WIDTH / 2 + 0.16), BELT_TOP - 0.34));
+    plate.position.set(...framePlate(path, conveyor, from, to, taken));
   }
   model.add(plate);
 

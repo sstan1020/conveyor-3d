@@ -24,6 +24,9 @@ const number = (value, fallback, low, high) => {
 };
 
 export const partLength = (part) => pathLength({ pieces: [pieceOf(part)] });
+// the colour of a side belt's rails when the line asks for one (picture only)
+const railsOf = (raw) => (raw?.rail === 'plain' || (COLOURS.includes(raw?.rail) && !['cycle', 'random'].includes(raw.rail))
+  ? { rail: raw.rail } : {});
 const floorTo = (metres) => Math.floor(metres * 100) / 100;
 // where the eye of a new branch goes: far enough back that its beam does not reach the line
 export function eyePlace(length, angle) {
@@ -102,6 +105,7 @@ export function tidy(raw) {
         speed: number(branch.speed, 0.5, 0.05, 2),
         every: number(branch.every, 5, 1, 60),
         ...gapOf(branch),
+        ...railsOf(branch),
         eyes: own,
         readers: ownReaders,
         ...markingOf(branch),
@@ -129,6 +133,7 @@ export function tidy(raw) {
         side: divert.side === 'right' ? 'right' : 'left',    // the side it leaves to, seen along the line
         length,
         speed: number(divert.speed, 0.5, 0.05, 2),
+        ...railsOf(divert),
         end: divert.end === 'stop' ? 'stop' : 'exit',
         eyes: own,
         readers: ownReaders,
