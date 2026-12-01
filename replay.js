@@ -32,15 +32,21 @@ export function createReplay(record) {
     return { now: pictures[i], next: pictures[i + 1], part: Math.min(1, t / every - i) };
   }
 
-  // every box at a time: [number, way, place in m, hit, destination]
+  // Where two ways run on the same belt, one spot has another place number on each:
+  // place on the main line = place on the way + scene.along[way] (mm).
+  const along = scene.along ?? [];
+  const placeOn = (other, way, s) => s + (along[way] ?? 0) - (along[other] ?? 0);
+
+  // every box at a time: [number, way, place in mm, hit, destination]
   function boxesAt(t) {
     const { now, next, part } = around(t);
     const later = new Map(next[4].map((box) => [box[0], box]));
     return now[4].map(([id, way, s, hit, dest]) => {
       const then = later.get(id);
-      // on another way in the next picture (it turned off): its places there are measured anew
-      const to = then && then[1] === way ? then[2] : s;
-      return [id, way, (s + (to - s) * part) / 1000, hit, dest];
+      if (!then) return [id, way, s, hit, dest];
+      // a box that turns off goes on from the same spot: told on its new way, it glides on
+      const from = placeOn(then[1], way, s);
+      return [id, then[1], from + (then[2] - from) * part, hit, dest];
     });
   }
 
@@ -53,7 +59,7 @@ export function createReplay(record) {
         // its colour: by destination, or the same as its infeed's memory frames
         paint: (scene.boxPaint ? scene.boxPaint[dest] : scene.paint?.[way]) ?? undefined,
         dest: scene.boxPaint ? dest : undefined,    // written on top of the box
-        s, prevS: was && was[1] === way ? was[2] : s,
+        s: s / 1000, prevS: (was ? placeOn(way, was[1], was[2]) : s) / 1000,
       };
     });
     const [eyes, motors, hits, out, , , wrong, switches] = around(time).now;
