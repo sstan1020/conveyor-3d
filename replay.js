@@ -14,6 +14,7 @@ export function createReplay(record) {
     conveyors: scene.conveyors.map((c) => ({ ...c, path: scene.paths[c.path] })),
     sensors: scene.sensors.map((s) => ({ ...s, path: scene.paths[s.path] })),
     diverts: scene.diverts ?? [],    // switches, drawn with their eye and name plate
+    signs: (scene.signs ?? []).map((s) => ({ ...s, path: scene.paths[s.path] })),    // e.g. 出口 1
     stopPlate: false,
     boxWidth: scene.boxWidth,
     ...scene.view,

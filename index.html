@@ -174,13 +174,13 @@
   </style>
   <!-- the version number sits only here and below, so a phone never mixes old and new files -->
   <script type="importmap">
-    { "imports": { "app/sim": "./sim.js?v=44", "app/view": "./view.js?v=44",
-                   "app/scl": "./scl.js?v=44", "app/wiring": "./wiring.js?v=44", "app/panel": "./panel.js?v=44",
-                    "app/builder": "./builder.js?v=44", "app/build-logic": "./build_logic.js?v=44",
-                   "app/music": "./music.js?v=44", "app/operator": "./operator.js?v=44",
-                   "app/operator-core": "./operator_core.js?v=44", "app/link": "./link.js?v=44",
-                   "app/line-file": "./line_file.js?v=44",
-                   "app/replay": "./replay.js?v=44" } }
+    { "imports": { "app/sim": "./sim.js?v=45", "app/view": "./view.js?v=45",
+                   "app/scl": "./scl.js?v=45", "app/wiring": "./wiring.js?v=45", "app/panel": "./panel.js?v=45",
+                    "app/builder": "./builder.js?v=45", "app/build-logic": "./build_logic.js?v=45",
+                   "app/music": "./music.js?v=45", "app/operator": "./operator.js?v=45",
+                   "app/operator-core": "./operator_core.js?v=45", "app/link": "./link.js?v=45",
+                   "app/line-file": "./line_file.js?v=45",
+                   "app/replay": "./replay.js?v=45" } }
   </script>
 </head>
 <body>
@@ -202,7 +202,7 @@
         <button id="share">分享</button>
         <button id="refresh" hidden>更新</button>
       </div>
-      <div class="version">版本 44</div>
+      <div class="version">版本 45</div>
     </div>
   </div>
   <div id="table" class="table" hidden></div>
@@ -235,14 +235,14 @@
     // opened by double-clicking this file: the browser may not load the other files
     if (location.protocol === 'file:') document.getElementById('readout').textContent = '请双击 start.cmd 打开';
   </script>
-  <script type="module" src="./main.js?v=44"></script>
+  <script type="module" src="./main.js?v=45"></script>
   <!-- on their own: sharing, updating and the install hint still work if the 3D part fails.
        share.js first: it shows the messages of update.js -->
-  <script type="module" src="./share.js?v=44"></script>
-  <script type="module" src="./update.js?v=44"></script>
-  <script type="module" src="./parts.js?v=44"></script>
-  <script type="module" src="./sound.js?v=44"></script>
-  <script type="module" src="./awake.js?v=44"></script>
-  <script type="module" src="./install.js?v=44"></script>
+  <script type="module" src="./share.js?v=45"></script>
+  <script type="module" src="./update.js?v=45"></script>
+  <script type="module" src="./parts.js?v=45"></script>
+  <script type="module" src="./sound.js?v=45"></script>
+  <script type="module" src="./awake.js?v=45"></script>
+  <script type="module" src="./install.js?v=45"></script>
 </body>
 </html>

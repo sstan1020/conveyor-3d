@@ -79,6 +79,14 @@ export function createView(container, world, coveredTop = () => 0) {
       machine.add(stopPlate);
     }
 
+    // signs that say where boxes go, e.g. 出口 1 beyond the end of its belt; they are no part of
+    // the framing of the view
+    for (const sign of world.signs ?? []) {
+      const plate = namePlate(sign.text, sign.colour, true);
+      plate.position.set(...beside(poseOnPath(sign.path ?? world.path, sign.at), 0, BELT_TOP + sign.lift));
+      machine.add(plate);
+    }
+
     for (const sensor of world.sensors) {
       const { model, ...parts } = buildSensor(sensor.path ?? world.path, sensor);
       machine.add(model);
@@ -549,23 +557,27 @@ function barAlongPath(path, from, to, side, width, bottom, top, color) {
   return solid(geometry, color);
 }
 
-// A small name plate that always faces the viewer.
-function namePlate(text, background = '#ffffff') {
+// A small name plate that always faces the viewer. big: a sign, e.g. 出口 1.
+function namePlate(text, background = '#ffffff', big = false) {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 72;
+  canvas.width = big ? 192 : 128;
+  canvas.height = big ? 80 : 72;
   const pen = canvas.getContext('2d', KEPT_IN_MEMORY);
   pen.fillStyle = background;
-  pen.fillRect(0, 0, 128, 72);
-  pen.fillStyle = '#1d2733';
-  pen.font = 'bold 44px system-ui, sans-serif';
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  // dark writing on a light plate, white on a dark one
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(background.slice(at, at + 2), 16));
+  pen.fillStyle = red * 0.3 + green * 0.59 + blue * 0.11 > 150 ? '#1d2733' : '#ffffff';
+  pen.font = big ? 'bold 50px system-ui, "Microsoft YaHei", sans-serif' : 'bold 44px system-ui, sans-serif';
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
-  pen.fillText(text, 64, 39);
+  pen.fillText(text, canvas.width / 2, canvas.height / 2 + 3);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const plate = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-  plate.scale.set(0.46, 0.26, 1);
+  // a sign is drawn over everything: a box passing in front never hides it
+  const plate = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: !big }));
+  if (big) plate.renderOrder = 10;
+  plate.scale.set(big ? 0.86 : 0.46, big ? 0.36 : 0.26, 1);
   return plate;
 }
 
@@ -658,7 +670,7 @@ function buildConveyor(sharedPath, conveyor, taken = []) {
     }
   }
 
-  const plate = namePlate(conveyor.id);
+  const plate = namePlate(conveyor.id, conveyor.plateColour);    // coloured like its memory frames
   if (conveyor.plateAtStart || conveyor.plateAtEnd) {    // beyond the free end of the belt, where nothing stands in front of it
     plate.position.set(...beside(poseOnPath(path, conveyor.plateAtStart ? -0.3 : pathLength(path) + 0.35), 0, BELT_TOP + 0.2));
   } else {
