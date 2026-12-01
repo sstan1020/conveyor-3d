@@ -26,8 +26,9 @@ const SAMPLES = {
   // recorded runs, played again and again (replay.js): no program is on these pages
   sort: {
     replay: 'sort_replay.json',
-    // its start view is in the recording: the user's -67 / 48 at 160 %, on every screen
-    makeWorld: () => replay.world,
+    // its start view: on a computer the user's -40 / 22 at 120 %; on a phone the one in the
+    // recording, -67 / 48 at 160 %
+    makeWorld: () => Object.assign(replay.world, COMPUTER_SORT_VIEW),
     makeLogic: () => () => {},
     programName: '分拣回放',
     scl: false,
@@ -113,6 +114,9 @@ window.addEventListener('hashchange', () => location.reload());    // another li
 const START_VIEW = { wideTurn: 55, wideLift: 46, tallTurn: 55, tallLift: 46 };
 // on a computer (a mouse) the pages start closer, again the user's numbers: -54 / 32 at 173 %
 const COMPUTER_VIEW = matchMedia('(pointer: fine)').matches ? { wideTurn: 32, wideLift: 54, wideZoom: 1.73 } : {};
+// and the sorting page on a computer: -40 / 22 at 120 % (the user's picture, 2026-12-01)
+const COMPUTER_SORT_VIEW = matchMedia('(pointer: fine)').matches
+  ? { wideTurn: 22, wideLift: 40, wideZoom: 1.2, tallTurn: 22, tallLift: 40, tallZoom: 1.2 } : {};
 const runWorld = (layout) => Object.assign(createWorld(layout), START_VIEW, COMPUTER_VIEW);
 
 // a line from outside, its values checked and put in order (builder.js)

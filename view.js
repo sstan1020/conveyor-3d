@@ -28,6 +28,11 @@ const lookOf = (box) => (box.paint !== undefined ? [box.paint, darker(box.paint)
 const railColour = (rail) => (rail === undefined ? RAIL : BOX_LOOKS[rail]?.[0] ?? rail);
 
 // coveredTop: how many pixels at the top a tall screen has covered by the card
+// The small pictures with writing (name plates, box labels) stay in normal memory, not in the
+// graphics card: after a reset of the graphics card (another heavy 3D program, a driver update)
+// the 3D drawing sends them again. Kept in the card, they came back black or empty.
+const KEPT_IN_MEMORY = { willReadFrequently: true };
+
 export function createView(container, world, coveredTop = () => 0) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -549,7 +554,7 @@ function namePlate(text, background = '#ffffff') {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 72;
-  const pen = canvas.getContext('2d');
+  const pen = canvas.getContext('2d', KEPT_IN_MEMORY);
   pen.fillStyle = background;
   pen.fillRect(0, 0, 128, 72);
   pen.fillStyle = '#1d2733';
@@ -735,7 +740,7 @@ function buildLabel(box, width) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
-  const draw = canvas.getContext('2d');
+  const draw = canvas.getContext('2d', KEPT_IN_MEMORY);
   draw.fillStyle = '#ffffff';
   draw.fillRect(0, 0, 256, 256);
   draw.strokeStyle = '#1d2733';
