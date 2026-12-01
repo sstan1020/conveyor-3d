@@ -23,6 +23,7 @@ const state = {
   track: TRACKS.some((t) => t.id === saved.track) ? saved.track : TRACKS[0]?.id ?? null,    // the last one played
   at: Number.isFinite(saved.at) && saved.at >= 0 ? saved.at : 0,                         // and where it was, seconds
 };
+if (saved.track !== state.track) state.at = 0;    // that song is not in the list any more: from the start
 function keep() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* private window: not kept */ }
 }
